@@ -1,34 +1,37 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-01)
 
-- Every stock `ansible.eda` source entry (webhook, Alertmanager, tick)
-  runs the `sdodsley.flashblade_eda.jinja_safe` event filter, which puts
-  a space after each template delimiter and after the opening of the
-  `#jinja2` and `$ANSIBLE_VAULT` headers in every string of an event, so
-  a playbook renders event text as text and an action never meets an
-  encrypted value; the project's own sources emit plain text themselves.
-- Every action template that opens with an event field is one expression
-  ending in `| pprint`, so the playbook receives the value as it was.
-- The playbooks' records keep event text as text: every text fact built
-  from it ends in `| string` (a number, a boolean, a list or a dict keeps
-  its type), and a carriage return in a detail becomes a space. The three event sources emit plain text themselves, so a
-  rulebook that names them without the filters line gets the same text.
-- The webhook, Alertmanager and syslog rules accept only well-formed array
-  names, addresses and ids in the fields they hand to a playbook, pinned in
-  the rule conditions; the webhook and Alertmanager rulesets end with a
+Event text is data from the source to the record, and two write actions
+wait for the site. The sources and a new event filter keep template
+delimiters in event strings inert, the rules hand event fields to the
+playbooks as the values they were and accept only well-formed names from a
+sender, and the legal hold and the landing ingest are off until switched
+on. Rebuild the decision environment, or run `make collection`, before a
+rulebook restarts, and set `legal_hold_on_arrival: true` to keep the hold.
+
+- The three event sources emit every string as plain text: a space after
+  each template delimiter and the opening of the `#jinja2` and
+  `$ANSIBLE_VAULT` headers.
+- The new `sdodsley.flashblade_eda.jinja_safe` event filter does the same
+  on every stock `ansible.eda` source entry (webhook, Alertmanager, tick).
+- An action template that opens with an event field is one expression
+  ending in `| pprint`, so a playbook receives the value as it was.
+- The playbooks' records keep event text as text (`| string` last; a
+  number, a boolean, a list or a dict keeps its type), and a carriage
+  return in a detail becomes a space.
+- The webhook, Alertmanager and syslog rules pin array names, addresses and
+  ids in their conditions; the webhook and Alertmanager rulesets end with a
   rule that logs a request or alert that does not fit.
-- `legal_hold_on_arrival` defaults to false, and `landing_enabled` (default
-  false) gates the landing ingest: an arrival is logged until the site
-  turns it on.
+- `legal_hold_on_arrival` defaults to false, and `landing_enabled` (new,
+  default false) gates the landing ingest: an arrival is logged until the
+  site turns it on.
 - `tools/activation_restart.py` makes at least two passes, ninety seconds
-  apart: the first reads after the EDA API comes up can show an activation
-  as running from before the reboot, which the worker marks failed seconds
-  later. An activation that used its restarts is not restarted again.
-- The syslog rulebook notifies an open alert once a day instead of once
-  every ten minutes: the array repeats the alert's line every quarter hour
-  while it stays open, so the throttle now keys on the alert's first-seen
-  time, which a re-opened alert changes.
+  apart, and does not restart an activation that used its restarts.
+- The syslog rulebook notifies an open alert once a day, keyed on its
+  first-seen time, instead of at each quarter-hour repeat of its line.
+- `docs/HARDWARE_NOTES.md` states the sixty-second start budget of an
+  activation and what a start costs; start activations one at a time.
 
 ## 0.1.2 (2026-11-17)
 
