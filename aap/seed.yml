@@ -379,22 +379,25 @@
     # An activation's extra vars are the rulebook vars file minus the keys
     # its credentials inject: purefb_arrays comes from the fleet credential
     # (config_arrays falls back to it in the rulebooks) and orchestrator_url
-    # from the orchestrator credential when that is attached (the controller
-    # refuses a key that both the extra vars and a credential define).
-    # aap_organization is added for the run_job_template actions. The vars
-    # file holds no secrets, so the fact is logged.
-    - name: Credentials and extra vars every activation carries
+    # from the orchestrator credential on the activations that carry it (the
+    # controller refuses a key that both the extra vars and a credential
+    # define). aap_organization is added for the run_job_template actions.
+    # The vars file holds no secrets, so the facts are logged.
+    - name: Extra vars the activations carry
       ansible.builtin.set_fact:
-        activation_credentials: >-
-          {{ [fleet_credential_name, platform_credential_name] + object_store_credentials
-             + ([orchestrator_credential_name] if orchestrator_seeded | bool else []) }}
         activation_site_vars: >-
           {{ (lookup('file', playbook_dir ~ '/../vars/example.yml') | from_yaml)
              | combine(lookup('file', aap_eda_vars_file) | from_yaml) }}
         activation_extra_vars: >-
           {{ (lookup('file', playbook_dir ~ '/../vars/example.yml') | from_yaml)
              | combine(lookup('file', aap_eda_vars_file) | from_yaml) | dict2items
-             | rejectattr('key', 'in', ['purefb_arrays', 'config_arrays'] + (['orchestrator_url'] if orchestrator_seeded | bool else []))
+             | rejectattr('key', 'in', ['purefb_arrays', 'config_arrays'])
+             | items2dict | combine({'aap_organization': aap_organization})
+             | to_nice_yaml(indent=2, width=1000) }}
+        activation_extra_vars_without_orchestrator_url: >-
+          {{ (lookup('file', playbook_dir ~ '/../vars/example.yml') | from_yaml)
+             | combine(lookup('file', aap_eda_vars_file) | from_yaml) | dict2items
+             | rejectattr('key', 'in', ['purefb_arrays', 'config_arrays', 'orchestrator_url'])
              | items2dict | combine({'aap_organization': aap_organization})
              | to_nice_yaml(indent=2, width=1000) }}
 
@@ -973,7 +976,22 @@
 
     # The EDA controller names a rulebook by its path relative to the
     # project's extensions/eda/rulebooks directory, hence platform/<file>.
+    # An activation carries the credentials its rulebook uses in the decision
+    # environment and no others: the rule engine decrypts every value a
+    # credential injects with a process of its own before it starts the
+    # sources, and the activation worker stops a start that is not ready
+    # within its budget. The platform credential launches the job templates;
+    # a rulebook that names purefb_arrays or config_arrays polls with the
+    # fleet credential; the object-audit source reads the object store
+    # credential's environment; a rulebook that names orchestrator_url takes
+    # it from the orchestrator credential when that is seeded.
+    # tools/activation_audit.py reads the same marks (CREDENTIAL_NEEDS).
     - name: One rulebook activation per platform rulebook
+      vars:
+        rulebook_text: "{{ lookup('file', playbook_dir ~ '/../extensions/eda/rulebooks/platform/' ~ item) }}"
+        uses_fleet: "{{ 'purefb_arrays' in rulebook_text or 'config_arrays' in rulebook_text }}"
+        uses_object_store: "{{ 'purefb_object_audit' in rulebook_text }}"
+        uses_orchestrator: "{{ (orchestrator_seeded | bool) and 'orchestrator_url' in rulebook_text }}"
       ansible.eda.rulebook_activation:
         name: "FlashBlade rulebook - {{ item | splitext | first }}"
         description: "extensions/eda/rulebooks/platform/{{ item }} with {{ aap_eda_vars_file | basename }} (minus the credential-injected keys) as extra vars"
@@ -981,8 +999,12 @@
         rulebook_name: "platform/{{ item }}"
         decision_environment_name: "{{ aap_eda_de_name }}"
         organization_name: "{{ aap_organization }}"
-        extra_vars: "{{ activation_extra_vars }}"
-        eda_credentials: "{{ activation_credentials }}"
+        extra_vars: "{{ activation_extra_vars_without_orchestrator_url if uses_orchestrator | bool else activation_extra_vars }}"
+        eda_credentials: >-
+          {{ [platform_credential_name]
+             + ([fleet_credential_name] if uses_fleet | bool else [])
+             + (object_store_credentials if uses_object_store | bool else [])
+             + ([orchestrator_credential_name] if uses_orchestrator | bool else []) }}
         enabled: "{{ aap_eda_activations_enabled | bool }}"
         restart_policy: "{{ aap_eda_restart_policy }}"
         log_level: "{{ aap_eda_log_level }}"

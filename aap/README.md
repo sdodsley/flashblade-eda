@@ -93,7 +93,7 @@ it, so a site writes one vars file for both ways of running.
 | Credential type | `Slack webhook` | one secret input, `webhook_url`; injected as the environment variable `SLACK_WEBHOOK_URL`, which `playbooks/notify.yml` posts to; shared with the FlashArray sibling the same way |
 | Credential | `FlashBlade fleet - <organization>` | every entry of `aap_arrays`, values from the named environment variables; attached to every job template |
 | Credentials | `FlashBlade - <array>` | one per entry in `aap_arrays`; for launches that pin one array (`credential_names` on an orchestrator node, or the credential prompt) |
-| Credentials | `FlashBlade object store - <array>` | one per entry in `aap_object_stores`; the first entry's is attached to the S3 templates and to every activation, the others serve the credential prompt and an activation copy |
+| Credentials | `FlashBlade object store - <array>` | one per entry in `aap_object_stores`; the first entry's is attached to the S3 templates and to the object-audit activation, the others serve the credential prompt and an activation copy |
 | Credential | `Orchestrator service account - flashblade-eda` | only when `AO_CLIENT_ID` is set |
 | Credential | `Slack webhook - flashblade-eda` | only when `SLACK_WEBHOOK_URL` is set; attached to `FlashBlade - notify` |
 | Credential | `Source control - flashblade-eda` | only when the variable `aap_scm_token_env` names (`GITHUB_TOKEN`) is set: the built-in `Source Control` type with `aap_scm_username` and the token as the password, attached to the controller project; its EDA twin (the EDA controller's own `Source Control` type) to the EDA project |
@@ -107,7 +107,7 @@ it, so a site writes one vars file for both ways of running.
 | EDA decision environment | `FlashBlade EDA DE` | image from `aap_eda_de_image`, pulled with `aap_eda_de_pull_policy`: the image `aap/decision-environment.yml` or `make de` builds, pushed to a registry or loaded into the store the activation workers use ("Images on a containerized platform") |
 | EDA project | `FlashBlade EDA` | same repository and branch; the source control credential when seeded |
 | EDA credential types and credentials | `FlashBlade fleet`, `FlashBlade API`, `FlashBlade object store`, `Orchestrator service account`; `FlashBlade fleet - <organization>`, `FlashBlade - <array>`, `FlashBlade object store - <array>`, `Orchestrator service account - flashblade-eda` | same inputs as the controller types; injected as variables (the fleet list as `purefb_arrays`) or, for the object store, as the same environment variables; `Platform user - flashblade-eda` (the built-in `Red Hat Ansible Automation Platform` type, the user the activations launch job templates as, host `<gateway>/api/controller/`; `aap_eda_platform_*`) |
-| EDA rulebook activations | `FlashBlade rulebook - <name>` | one per file in `extensions/eda/rulebooks/platform/`, with the fleet credential, the `Platform user - flashblade-eda` credential (the one the `run_job_template` actions launch as), the first object store credential and, when it exists, the orchestrator credential attached; disabled unless the site vars say otherwise (see below) |
+| EDA rulebook activations | `FlashBlade rulebook - <name>` | one per file in `extensions/eda/rulebooks/platform/`, with the `Platform user - flashblade-eda` credential (the one the `run_job_template` actions launch as) and, only where the rulebook uses them, the fleet credential, the first object store credential and the orchestrator credential; disabled unless the site vars say otherwise (see below) |
 
 The names in the job template column are fixed: the orchestrator workflow
 definitions and the platform rulebooks' `run_job_template` actions refer
@@ -206,7 +206,8 @@ object_store:
 The seed creates one `FlashBlade object store - <array>` credential per
 entry of `aap_object_stores` (controller and EDA), from the environment
 variables the entry names, and attaches the first entry's to the templates
-whose playbooks touch the object store and to every activation. Because the
+whose playbooks touch the object store and to the object-audit activation,
+whose source reads it. Because the
 seven names are fixed, one credential serves one array per job or
 activation: a second credential of the type would set the same variables
 again, and the controller refuses two credentials of one type on a job
@@ -375,7 +376,12 @@ The seed creates the decision environment, the project, the four
 credential types with their credentials, and one activation per platform
 rulebook (`rulebook_name` is the file's path relative to
 `extensions/eda/rulebooks`, `platform/<file>`, which is how the controller
-lists a rulebook in a subdirectory). Each activation gets:
+lists a rulebook in a subdirectory). An activation carries the credentials
+its rulebook uses in the decision environment and no others: the rule
+engine decrypts every value a credential injects with a process of its
+own before it starts the sources, about a second each, and the activation
+worker stops a start that is not ready within sixty seconds. Each
+activation gets:
 
 - as extra vars, the rulebook vars file (`FBEDA_VARS`, else
   `vars/example.yml`) laid over `vars/example.yml`, so a key the site file
@@ -385,7 +391,8 @@ lists a rulebook in a subdirectory). Each activation gets:
   orchestrator credential is attached. The controller refuses an activation
   whose extra vars and credentials define the same key, so what a
   credential injects is removed from the file's content;
-- the `FlashBlade fleet - <organization>` EDA credential, whose type
+- when its rulebook names `purefb_arrays` or `config_arrays`, the
+  `FlashBlade fleet - <organization>` EDA credential, whose type
   injects the arrays list as the variable `purefb_arrays`, the list the
   `purefb_events` source polls (its entries carry `fb_url` and `api_token`
   literals, which the plugin accepts next to the `_env` forms), so the
@@ -393,11 +400,16 @@ lists a rulebook in a subdirectory). Each activation gets:
   fleet;
 - the `Platform user - flashblade-eda` credential, which ansible-rulebook
   launches the job templates with;
-- the first `FlashBlade object store - <array>` credential, whose
-  environment variables the object-audit source and the S3 job templates
-  read ("The object store credential");
-- the `Orchestrator service account - flashblade-eda` EDA credential when
-  `AO_CLIENT_ID` is set, which injects `orchestrator_url`.
+- on the object-audit activation, the first
+  `FlashBlade object store - <array>` credential, whose environment
+  variables the object-audit source reads ("The object store credential");
+- on the capacity and replication activations, whose rulebooks name
+  `orchestrator_url`, the `Orchestrator service account - flashblade-eda`
+  EDA credential when `AO_CLIENT_ID` is set, which injects it.
+
+`tools/activation_audit.py` reports an activation that carries one of
+these credentials without using it, and `--recreate` makes it again
+without it.
 
 The per-array EDA credentials (`FlashBlade - <array>`) are seeded but not
 attached: the fleet credential covers every array, and the controller
@@ -501,10 +513,12 @@ journal, so the unit's output is read from the system journal with
 `systemctl --user show <unit> -p ExecMainStatus`.
 
 A start is also a load event: the worker gives it sixty seconds to become
-ready and stops it otherwise, so after a storm (a reboot, a recreate of
-several activations) enable or restart activations one at a time and let
-the host settle between them; two activations in restart loops are enough
-to keep a small host too busy for either to make it.
+ready and stops it otherwise, and most of that time goes to the
+credentials (one decrypt per injected value), which is why an activation
+carries only the ones its rulebook uses. After a storm (a reboot, a
+recreate of several activations) enable or restart activations one at a
+time and let the host settle between them; two activations in restart
+loops are enough to keep a small host too busy for either to make it.
 
 ## Re-running safely
 

@@ -26,11 +26,17 @@ same files and compares it with the activation of every platform rulebook
 list is never asked for): keys that differ, are missing or are extra, values
 that are still example placeholders (example.com, the documentation IP ranges,
 REPLACE_AT_), activations that are disabled or not running, and names with
-no activation at all. The exit
+no activation at all. It also compares the credentials: an activation carries
+the ones its rulebook uses in the decision environment (CREDENTIAL_NEEDS, the
+marks the seed attaches by) and no other of the seed's, because the rule
+engine decrypts every injected value before it starts and a start has a
+time budget. The exit
 status is 1 when anything is wrong, so a schedule can run it. With
---recreate each activation whose vars differ from the expected ones is
+--recreate each activation whose vars differ from the expected ones, or
+that carries a credential its rulebook does not use, is
 deleted and created again with those vars and the same project, rulebook,
-decision environment, credentials, policies and enabled flag (--enable
+decision environment, policies and enabled flag, and its credentials less
+the unused ones (--enable
 creates it enabled whatever flag the old one carried); a placeholder-only,
 disabled or stopped activation is reported, not recreated,
 and nothing is recreated while the expected vars themselves carry a
@@ -59,6 +65,16 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PREFIX = "FlashBlade rulebook - "
 INJECTED = ("purefb_arrays", "config_arrays")
 ORCHESTRATOR_CREDENTIAL = "Orchestrator"
+# The credentials the seed makes for an activation, by the lead of their
+# names, and the marks in a rulebook's text that call for each (None: every
+# rulebook, for its run_job_template actions). aap/seed.yml attaches by the
+# same marks.
+CREDENTIAL_NEEDS = (
+    ("Platform user", None),
+    ("FlashBlade fleet", ("purefb_arrays", "config_arrays")),
+    ("FlashBlade object store", ("purefb_object_audit",)),
+    ("Orchestrator service account", ("orchestrator_url",)),
+)
 PLACEHOLDER_MARKS = (
     "example.com",
     "192.0.2.",
@@ -128,6 +144,50 @@ def expected_extra_vars(example, site, organization, orchestrator_attached):
         merged.pop("orchestrator_url", None)
     merged["aap_organization"] = organization
     return merged
+
+
+def needed_credentials(rulebook_text):
+    """The leads of the credential names an activation of this rulebook
+    uses in the decision environment."""
+    return [
+        lead
+        for lead, marks in CREDENTIAL_NEEDS
+        if marks is None or any(mark in rulebook_text for mark in marks)
+    ]
+
+
+def unused_credentials(detail, rulebook_text):
+    """The attached credentials of the seed's kinds that the rulebook does
+    not use; a credential of another kind is the site's own and is left."""
+    needed = tuple(needed_credentials(rulebook_text))
+    known = tuple(lead for lead, _ in CREDENTIAL_NEEDS)
+    return [
+        c
+        for c in detail.get("eda_credentials", [])
+        if isinstance(c, dict)
+        and str(c.get("name", "")).startswith(known)
+        and not str(c.get("name", "")).startswith(needed)
+    ]
+
+
+def without_unused_credentials(detail, rulebook_text):
+    """The activation's detail with the unused credentials taken off."""
+    drop = {c.get("id") for c in unused_credentials(detail, rulebook_text)}
+    trimmed = dict(detail)
+    trimmed["eda_credentials"] = [
+        c
+        for c in detail.get("eda_credentials", [])
+        if not (isinstance(c, dict) and c.get("id") in drop)
+    ]
+    return trimmed
+
+
+def credential_problems(detail, rulebook_text):
+    """What is wrong with the activation's credentials, as text lines."""
+    return [
+        f"carries credential {c.get('name')!r}, which its rulebook does not use"
+        for c in unused_credentials(detail, rulebook_text)
+    ]
 
 
 def placeholders(variables, allow=()):
@@ -484,8 +544,8 @@ def _line(entry):
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="activation_audit",
-        description="Compare every FlashBlade activation's extra vars with what the seed "
-        "would render; optionally recreate the drifted ones.",
+        description="Compare every FlashBlade activation's extra vars and credentials "
+        "with what the seed would give it; optionally recreate the drifted ones.",
     )
     parser.add_argument(
         "--url",
@@ -527,7 +587,8 @@ def main(argv=None):
     parser.add_argument(
         "--recreate",
         action="store_true",
-        help="delete and recreate every activation whose vars differ from the expected ones",
+        help="delete and recreate every activation whose vars differ from the expected "
+        "ones or that carries a credential its rulebook does not use",
     )
     parser.add_argument(
         "--enable",
@@ -592,16 +653,31 @@ def main(argv=None):
                     f"GET /api/eda/v1/activations/{summary['id']}/: "
                     "the answer is not an object"
                 )
-            attached = orchestrator_attached(detail)
+            rulebook = pathlib.Path(args.rulebooks) / (
+                detail["name"][len(PREFIX) :] + ".yml"
+            )
+            rulebook_text = rulebook.read_text() if rulebook.exists() else ""
+            unused = unused_credentials(detail, rulebook_text)
+            # the vars are judged against the credentials the activation
+            # keeps: what an unused one injected is expected back in the vars
+            kept = without_unused_credentials(detail, rulebook_text)
+            attached = orchestrator_attached(kept)
             expected = expected_extra_vars(example, site, args.organization, attached)
-            problems = audit_activation(detail, expected, args.allow)
+            allow = list(args.allow)
+            if "orchestrator_url" not in rulebook_text:
+                # a rulebook that never reads the URL cannot act on a placeholder
+                allow.append("orchestrator_url")
+            problems = credential_problems(detail, rulebook_text) + audit_activation(
+                detail, expected, allow
+            )
             entry = {
                 "name": detail["name"],
                 "id": detail["id"],
                 "status": detail.get("status"),
                 "problems": problems,
-                "drift": has_drift(detail, expected),
+                "drift": has_drift(detail, expected) or bool(unused),
             }
+            detail = kept
             if entry["drift"] and args.recreate:
                 stuck = placeholders(expected, args.allow)
                 if stuck:

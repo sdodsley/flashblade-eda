@@ -779,11 +779,18 @@ and write them.
 
 - The activation worker gives a start sixty seconds to become ready
   (`RULEBOOK_READINESS_TIMEOUT_SECONDS`, the platform's default) and stops
-  the container as unresponsive otherwise. A start pays one `ansible-galaxy
-  collection list` for every FQCN the rulebook names (a source or a filter),
-  the rule engine's Java start and the source's imports, so a loaded host
-  misses the budget; the worker's own retries bring the activation up when
-  the host is quieter. Start activations one at a time.
+  the container as unresponsive otherwise. Ready means the first heartbeat,
+  which ansible-rulebook sends once its rulesets run. Before that it
+  decrypts every value the activation's credentials inject, extra vars and
+  environment alike, with one `ansible-vault` process each, a second or
+  more apiece: an activation with four credentials and 34 injected values
+  sent its first heartbeat after 57 seconds or not at all, the same
+  rulebook with two credentials and 24 values after 39. The rest is small:
+  one `ansible-galaxy collection list` for every FQCN the rulebook names (a
+  source or a filter), the rule engine's Java start and the source's
+  imports, six to twelve seconds standalone. An activation therefore
+  carries only the credentials its rulebook uses, and activations are
+  started one at a time.
 
 ## Containerized platform
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- An activation carries only the credentials its rulebook uses in the
+  decision environment: the platform credential always, the fleet
+  credential where the rulebook polls arrays, the object store credential
+  on object audit, the orchestrator credential on capacity and
+  replication. The rule engine decrypts every injected value before it
+  starts, and with all four an activation missed the worker's
+  sixty-second start budget.
+- `tools/activation_audit.py` reports an activation that carries a
+  credential its rulebook does not use, and `--recreate` makes it again
+  without it.
+
 ## 0.2.0 (2026-12-01)
 
 Event text is data from the source to the record, and two write actions

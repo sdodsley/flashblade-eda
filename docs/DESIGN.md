@@ -514,9 +514,11 @@ collection in the image and run the generated variants under
 execution environment `aap/Containerfile.ee` builds, the webhook rulesets
 are left out (approvals arrive through the controller-tier workflow, the
 orchestrator and the S3 inbox) and the housekeeping tick gives way to
-three controller schedules (the DR drill, the showback, the selftest). Every
-activation carries one array's `FlashBlade object store` credential (the
-object-audit source reads it), whose injectors are fixed environment
+three controller schedules (the DR drill, the showback, the selftest). An
+activation carries only the credentials its rulebook uses, since each
+injected value costs its start a decrypt. The object-audit activation
+carries one array's `FlashBlade object store` credential (its source reads
+it), whose injectors are fixed environment
 variable names, so there is one object-audit activation per array. The orchestrator takes the approvals a
 rulebook hands it (`orchestrator_enabled`: the capacity reclaim and the
 paused replica link) and offers the day-2 forms (grow a file system,

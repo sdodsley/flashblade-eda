@@ -341,10 +341,11 @@ def _activation(aid, name, variables, enabled=True, status="running", credential
 @pytest.fixture
 def rulebooks(tmp_path):
     """A platform rulebook directory naming the expected activations; the
-    tests start from capacity and add the files they need."""
+    tests start from capacity, which like the real one hands the
+    orchestrator URL to a job template, and add the files they need."""
     d = tmp_path / "platform"
     d.mkdir()
-    (d / "capacity.yml").write_text("")
+    (d / "capacity.yml").write_text("orchestrator_url: '{{ orchestrator_url }}'\n")
     return d
 
 
@@ -989,3 +990,124 @@ def test_cli_needs_a_gateway(tmp_path):
     )
     assert result.returncode == 2
     assert "AAP_HOSTNAME" in result.stderr
+
+
+PLATFORM = ROOT / "extensions" / "eda" / "rulebooks" / "platform"
+ALL_FOUR = [
+    (1, "Platform user - flashblade-eda"),
+    (2, "FlashBlade fleet - FlashBlade"),
+    (3, "FlashBlade object store - fb-a"),
+    (4, "Orchestrator service account - flashblade-eda"),
+]
+
+
+@pytest.mark.parametrize(
+    "rulebook, needed",
+    [
+        ("syslog.yml", ["Platform user"]),
+        ("alertmanager.yml", ["Platform user"]),
+        ("config_drift.yml", ["Platform user", "FlashBlade fleet"]),
+        ("alerts.yml", ["Platform user", "FlashBlade fleet"]),
+        (
+            "object_audit.yml",
+            ["Platform user", "FlashBlade fleet", "FlashBlade object store"],
+        ),
+        (
+            "capacity.yml",
+            ["Platform user", "FlashBlade fleet", "Orchestrator service account"],
+        ),
+        (
+            "replication.yml",
+            ["Platform user", "FlashBlade fleet", "Orchestrator service account"],
+        ),
+    ],
+)
+def test_a_platform_rulebook_names_the_credentials_it_uses(audit, rulebook, needed):
+    assert audit.needed_credentials((PLATFORM / rulebook).read_text()) == needed
+
+
+def test_every_platform_rulebook_needs_the_platform_credential_and_few_others(audit):
+    """No activation needs all four kinds, and only the object-audit one reads
+    the object store."""
+    for path in sorted(PLATFORM.glob("*.yml")):
+        needed = audit.needed_credentials(path.read_text())
+        assert needed[0] == "Platform user", path.name
+        assert len(needed) < len(audit.CREDENTIAL_NEEDS), path.name
+        assert ("FlashBlade object store" in needed) == (
+            path.name == "object_audit.yml"
+        ), path.name
+
+
+def test_the_seed_attaches_by_the_marks_the_audit_reads(audit):
+    """aap/seed.yml decides an activation's credentials from the same marks
+    in the rulebook's text as CREDENTIAL_NEEDS."""
+    seed = (ROOT / "aap" / "seed.yml").read_text()
+    task = seed[seed.index("- name: One rulebook activation per platform rulebook") :]
+    task = task[: task.index("- name: Activations as they stand")]
+    for _, marks in audit.CREDENTIAL_NEEDS:
+        for mark in marks or ():
+            assert f"'{mark}' in rulebook_text" in task, mark
+    assert "activation_credentials" not in seed
+    assert "[platform_credential_name]" in task
+
+
+def test_unused_credentials_are_reported_and_a_site_credential_is_left(audit):
+    detail = _activation(
+        7,
+        "FlashBlade rulebook - syslog",
+        {},
+        credentials=ALL_FOUR + [(9, "Site vault - ours")],
+    )
+    text = (PLATFORM / "syslog.yml").read_text()
+    names = [c["name"] for c in audit.unused_credentials(detail, text)]
+    assert names == [n for _, n in ALL_FOUR[1:]]
+    kept = audit.without_unused_credentials(detail, text)
+    assert [c["id"] for c in kept["eda_credentials"]] == [1, 9]
+    problems = audit.credential_problems(detail, text)
+    assert len(problems) == 3 and all("does not use" in p for p in problems)
+
+
+def test_an_activation_carries_only_the_credentials_its_rulebook_uses(
+    audit, store, files, rulebooks, capsys, monkeypatch
+):
+    """An activation with the right vars and a credential its rulebook does
+    not use is drift: --recreate makes it again without that credential, and
+    the vars it expects are those of the credentials it keeps."""
+    (rulebooks / "capacity.yml").write_text(
+        "sources: purefb_arrays\nextra: '{{ orchestrator_url }}'\n"
+    )
+    (rulebooks / "syslog.yml").write_text("sources: purefb_syslog\n")
+    with_url = audit.expected_extra_vars(EXAMPLE, SITE, "FlashBlade", False)
+    without_url = audit.expected_extra_vars(EXAMPLE, SITE, "FlashBlade", True)
+    store.activations = [
+        # uses three of the four: clean as it stands
+        _activation(
+            7,
+            "FlashBlade rulebook - capacity",
+            without_url,
+            credentials=[ALL_FOUR[0], ALL_FOUR[1], ALL_FOUR[3]],
+        ),
+        # uses the platform credential only
+        _activation(
+            8, "FlashBlade rulebook - syslog", without_url, credentials=ALL_FOUR
+        ),
+    ]
+    monkeypatch.setenv("AAP_TOKEN", "tok")
+    monkeypatch.setattr(audit.time, "sleep", lambda s: None)
+    code = audit.main(["--url", store.url, *files, "--json"])
+    report = {e["name"]: e for e in json.loads(capsys.readouterr().out)}
+    assert code == 1
+    assert report["FlashBlade rulebook - capacity"]["problems"] == []
+    syslog = report["FlashBlade rulebook - syslog"]
+    assert syslog["drift"] is True
+    assert sum("does not use" in p for p in syslog["problems"]) == 3
+    code = audit.main(["--url", store.url, *files, "--recreate"])
+    capsys.readouterr()
+    assert [c for c in store.calls if c[0] == "DELETE"] == [
+        ("DELETE", "/api/eda/v1/activations/8/")
+    ]
+    (created,) = store.created
+    assert created["name"] == "FlashBlade rulebook - syslog"
+    assert created["eda_credentials"] == [1]
+    # the orchestrator credential is gone, so the URL is back in the vars
+    assert yaml.safe_load(created["extra_var"]) == with_url
