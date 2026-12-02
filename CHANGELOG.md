@@ -1,17 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-02)
 
-- An activation carries only the credentials its rulebook uses in the
-  decision environment: the platform credential always, the fleet
-  credential where the rulebook polls arrays, the object store credential
-  on object audit, the orchestrator credential on capacity and
-  replication. The rule engine decrypts every injected value before it
-  starts, and with all four an activation missed the worker's
-  sixty-second start budget.
+Activations that start inside the platform's budget. An activation carries
+only the credentials its rulebook uses, because the rule engine decrypts
+every injected value before it starts and the activation worker stops a
+start that takes longer than sixty seconds. After the upgrade run
+`tools/activation_audit.py --recreate`, which makes each activation again
+without the credentials its rulebook does not use.
+
+- `aap/seed.yml` attaches the platform credential to every activation, the
+  fleet credential where the rulebook polls arrays, the object store
+  credential to object audit and the orchestrator credential to capacity
+  and replication.
 - `tools/activation_audit.py` reports an activation that carries a
-  credential its rulebook does not use, and `--recreate` makes it again
-  without it.
+  credential its rulebook does not use, and `--recreate` drops it.
+- `docs/HARDWARE_NOTES.md` states what a start costs: one decrypt per
+  injected credential value, then a few seconds for the rest.
 
 ## 0.2.0 (2026-12-01)
 
