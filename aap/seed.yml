@@ -942,9 +942,12 @@
         state: present
       no_log: true
 
-    # ansible.eda.rulebook_activation cannot update an activation and, in
-    # 2.13, creates it enabled whatever `enabled` says; so existing ones are
-    # skipped and the enabled flag is enforced through the API afterwards.
+    # ansible.eda.rulebook_activation cannot update an activation, so
+    # existing ones are skipped. A new one is created disabled (state:
+    # disabled; with any other state the module creates it enabled whatever
+    # `enabled` says, and it runs and acts until something stops it) and the
+    # enabled flag is enforced through the API afterwards, one activation
+    # at a time.
     # The EDA controller's activations listing takes about ten seconds
     # whatever the page size and, timed out at the gateway, gets the EDA API
     # ejected for every reader for a while; its name filter is a
@@ -1005,10 +1008,9 @@
              + ([fleet_credential_name] if uses_fleet | bool else [])
              + (object_store_credentials if uses_object_store | bool else [])
              + ([orchestrator_credential_name] if uses_orchestrator | bool else []) }}
-        enabled: "{{ aap_eda_activations_enabled | bool }}"
         restart_policy: "{{ aap_eda_restart_policy }}"
         log_level: "{{ aap_eda_log_level }}"
-        state: present
+        state: disabled
       when: ('FlashBlade rulebook - ' ~ (item | splitext | first)) not in existing_activation_names
       loop: "{{ query('ansible.builtin.fileglob', playbook_dir ~ '/../extensions/eda/rulebooks/platform/*.yml') | map('basename') | sort }}"
 

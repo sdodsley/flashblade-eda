@@ -418,12 +418,14 @@ fb_url already exists in extra_vars"); they serve a rulebook copy that
 polls one array only.
 
 The activations end up **disabled** by default (`aap_eda_activations_enabled:
-false`): `ansible.eda.rulebook_activation` creates an activation enabled
-whatever it is told and cannot modify one afterwards, so the seed sets the
-flag through the enable and disable endpoints on every activation on every
-run, the one thing it can still change, ten seconds apart when enabling
-(activations started in the same second contend for the EDA websocket and
-some fail their first start). Set it true in the site vars file once the
+false`). The seed creates each one disabled (`state: disabled`; with any
+other state `ansible.eda.rulebook_activation` creates it enabled whatever
+`enabled` says, and it would run and act for the seconds until the seed
+reached it). The module cannot modify an activation afterwards, so the
+seed sets the flag through the enable and disable endpoints on every
+activation on every run, the one thing it can still change, ten seconds
+apart when enabling (activations started in the same second contend for
+the EDA websocket and some fail their first start). Set it true in the site vars file once the
 decision environment image, with the `sdodsley.flashblade_eda` collection
 in it, is in the activation workers' store, and keep it there: a later run
 with the example default disables every running activation.

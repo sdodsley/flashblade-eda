@@ -925,6 +925,12 @@ seed, the two images and the activations are written around;
   slowly. A script that polls details every few seconds across a dozen
   activations kept both gunicorn workers of the EDA API at full CPU and
   pushed the listing past its timeout; polling once a minute did not.
+- `ansible.eda.rulebook_activation` (2.13) creates an activation enabled
+  unless `state` is `disabled`; its `enabled` parameter does not decide it.
+  An activation created enabled starts at once: fifteen created that way
+  ran for a quarter to half a minute before the seed disabled them, long
+  enough to start four jobs. The seed therefore creates with
+  `state: disabled`.
 - `ansible.eda.rulebook_activation` cannot modify an activation; the
   enabled flag is the one thing a seed can still set, so the seed enforces
   it on every run and a site keeps it true once the activations run. An

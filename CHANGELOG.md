@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `aap/seed.yml` creates every activation disabled and enables them
+  afterwards, one at a time, when `aap_eda_activations_enabled` is true.
+  Created the old way an activation ran, and could act, for the seconds
+  until the seed disabled it.
+
 ## 0.2.1 (2026-12-02)
 
 Activations that start inside the platform's budget. An activation carries

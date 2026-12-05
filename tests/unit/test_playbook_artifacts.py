@@ -867,8 +867,9 @@ def test_seed_reads_activations_by_exact_name_and_never_lists(repo_root):
 def test_seed_activations_come_from_the_platform_rulebooks(repo_root):
     """The seed makes one activation per file of the platform rulebook
     directory, named FlashBlade rulebook - <name>, pinned to
-    platform/<file> and switched by aap_eda_activations_enabled; the
-    directory holds plain file names that survive the template."""
+    platform/<file>, created disabled and switched afterwards by
+    aap_eda_activations_enabled; the directory holds plain file names that
+    survive the template."""
     (task,) = _seed_tasks(repo_root, "ansible.eda.rulebook_activation")
     loop = task["loop"]
     assert "fileglob" in loop, loop
@@ -876,7 +877,16 @@ def test_seed_activations_come_from_the_platform_rulebooks(repo_root):
     args = task["ansible.eda.rulebook_activation"]
     assert args["name"].startswith(ACTIVATION_PREFIX), args["name"]
     assert args["rulebook_name"].startswith("platform/"), args["rulebook_name"]
-    assert "aap_eda_activations_enabled" in str(args["enabled"])
+    # created disabled, whatever the site wants: the module creates an
+    # activation enabled for any other state, and it would run until the
+    # enforcement below reached it
+    assert args["state"] == "disabled" and "enabled" not in args
+    (enforce,) = [
+        t
+        for t in _seed_tasks(repo_root, "ansible.builtin.uri")
+        if t.get("name") == "Enforce the enabled flag on every FlashBlade activation"
+    ]
+    assert "aap_eda_activations_enabled" in enforce["ansible.builtin.uri"]["url"]
     files = sorted((repo_root / PLATFORM_RULEBOOKS).glob("*.yml"))
     assert files, f"{PLATFORM_RULEBOOKS} holds no rulebook to activate"
     for path in files:
