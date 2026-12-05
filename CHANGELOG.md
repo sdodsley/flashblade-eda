@@ -1,11 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 (2026-12-05)
 
-- `aap/seed.yml` creates every activation disabled and enables them
-  afterwards, one at a time, when `aap_eda_activations_enabled` is true.
-  Created the old way an activation ran, and could act, for the seconds
-  until the seed disabled it.
+A seed that never starts what it creates. `aap/seed.yml` creates every
+activation disabled and enables them afterwards, one at a time, when
+`aap_eda_activations_enabled` is true. Nothing changes for activations
+that already exist.
+
+- `ansible.eda.rulebook_activation` creates an activation enabled unless
+  its state is `disabled`; created the old way, an activation ran, and
+  could act, for the seconds until the seed disabled it.
+- `docs/HARDWARE_NOTES.md` records the module's behaviour.
 
 ## 0.2.1 (2026-12-02)
 
