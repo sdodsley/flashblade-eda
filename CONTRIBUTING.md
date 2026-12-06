@@ -14,22 +14,25 @@ make deps      # Python requirements and the two collections
 make check     # black, pyflakes, yamllint, ao_lint, unit tests, playbook syntax
 ```
 
-`make check` is what CI runs; black and pyflakes cover the plugins, the
+`make check` is what CI runs. black and pyflakes cover the plugins, the
 modules, `tools/`, `slack/` and the tests, and `make lint-ao` runs
 `tools/ao_lint.py` over `orchestrator/*.json` against
-`orchestrator/job_templates.txt`. The unit tests need no array: the
-plugins are exercised with a fake SDK client and a fake boto3 client
-(`boto3` is stubbed when it is not installed), the modules with a fake
-AnsibleModule and client, the platform rulebook generator against the
-committed files, the activation audit, the orchestrator sync tool and the
-Slack bot against in-process fakes, the handoff playbook against
-`tests/mock_orchestrator.py`, and the rulebook tests validate every rulebook against
-ansible-rulebook's own schema, check that every lowercase variable a
-rulebook references is documented in `vars/example.yml` (uppercase names
-such as `APPROVAL_TOKEN` are environment variables passed with
-`--env-vars`), that every playbook a rule runs exists, and that the replay
-copies under `tests/` are rule-for-rule identical to the real rulebooks,
-throttles included.
+`orchestrator/job_templates.txt`. The unit tests need no array:
+
+- the plugins run against a fake SDK client and a fake boto3 client
+  (`boto3` is stubbed when it is not installed), the modules against a
+  fake AnsibleModule and client;
+- the platform rulebook generator is compared with the committed files;
+- the activation audit, the orchestrator sync tool and the Slack bot run
+  against in-process fakes, the handoff playbook against
+  `tests/mock_orchestrator.py`;
+- the rulebook tests validate every rulebook against ansible-rulebook's
+  own schema and check that every lowercase variable a rulebook references
+  is documented in `vars/example.yml` (uppercase names such as
+  `APPROVAL_TOKEN` are environment variables passed with `--env-vars`),
+  that every playbook a rule runs exists, and that the replay copies under
+  `tests/` are rule-for-rule identical to the real rulebooks, throttles
+  included.
 
 ## Conventions
 
@@ -43,20 +46,21 @@ throttles included.
   untemplated file; `localhost` must be in the inventory; `run_playbook`
   copies the playbook's whole directory, so relative includes within
   `playbooks/` work and files outside it do not.
-- An action that changes an array is gated by what its event carries:
-  `maintenance_active` where the event has it (alert, audit, session,
-  health, hardware, config, posture and replication events; telemetry
-  events do not),
-  `automation_users` on audit events and `automation_keys` on S3 events so
-  the automation never reacts to itself, and a per-site switch that falls
-  back to notify on the file system grow, the user quota raise, the client
-  diagnostics, the QoS cap, the canary and anomaly key disable, the audit
-  re-attach, the public-bucket revert, the client quarantine
-  (`ir_auto_contain`), the tarpit (`ir_auto_tarpit`), the paused-link
-  resume (`replication_auto_resume`) and the certificate renewal
-  (`certs_auto_renew`); the lock and session release has no switch, only
-  the approval webhook on `locks_port`. A new action states which of the
-  three it has, and README.md's gating paragraph says so.
+- An action that changes an array has up to three gates. A new action
+  states which of them it has, and README.md's gating paragraph says so:
+  - `maintenance_active` where the event carries it (alert, audit,
+    session, health, hardware, config, posture and replication events;
+    telemetry events do not);
+  - `automation_users` on audit events and `automation_keys` on S3 events,
+    so the automation never reacts to itself;
+  - a per-site switch that falls back to notify, on the file system grow,
+    the user quota raise, the client diagnostics, the QoS cap, the canary
+    and anomaly key disable, the audit re-attach, the public-bucket
+    revert, the client quarantine (`ir_auto_contain`), the tarpit
+    (`ir_auto_tarpit`), the paused-link resume
+    (`replication_auto_resume`) and the certificate renewal
+    (`certs_auto_renew`). The lock and session release has no switch, only
+    the approval webhook on `locks_port`.
 - Every record a playbook appends to the alert log carries `time`, `kind`,
   `severity` and `array`.
 - Event text stays text. Every stock `ansible.eda` source entry carries

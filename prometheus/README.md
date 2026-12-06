@@ -21,8 +21,8 @@ connectors every minute, state, client, file system, bucket, account and
 replication every ten. On 4.8.8 (REST 2.29 and later) a rule names a
 metrics collection and carries its own resolution, 36 metrics between them:
 array, file-system and bucket performance and connectors every 30 seconds,
-the rest every five minutes. The FB_2_21 SDK has no
-telemetry methods, so the two modules use REST:
+the rest every five minutes. The FB_2_21 SDK has no telemetry methods, so
+the two modules use REST:
 
 ```
 - sdodsley.flashblade_eda.purefb_telemetry_target:
@@ -36,14 +36,16 @@ telemetry methods, so the two modules use REST:
 
 `playbooks/telemetry_setup.yml` does the same from the vars keys
 `telemetry_target_name`, `telemetry_endpoint`, `telemetry_source`,
-`telemetry_transport` and `telemetry_policies`. Three things the array
-insists on: the endpoint carries no scheme and must answer a TCP connection
-when the target is created (an endpoint nothing listens on is refused), the
-source is a reference to one of the array's own interfaces (a data VIP
-works), and `enabled` on a policy is read-only on 2.21, so the switches
-are the target's own `enabled` flag and its attachment to the policies.
-`telemetry_endpoint` empty in the vars file leaves the telemetry rules
-inactive.
+`telemetry_transport` and `telemetry_policies`; an empty
+`telemetry_endpoint` in the vars file leaves the telemetry rules inactive.
+The array insists on three things:
+
+- The endpoint carries no scheme and must answer a TCP connection when the
+  target is created; an endpoint nothing listens on is refused.
+- The source is a reference to one of the array's own interfaces (a data
+  VIP works).
+- `enabled` on a policy is read-only on 2.21, so the switches are the
+  target's own `enabled` flag and its attachment to the policies.
 
 ## Running the receiver
 
@@ -117,44 +119,51 @@ python tools/telemetry_rules.py --from-file tests/fixtures/telemetry_rules.json 
 
 The token is the value of the environment variable named on the command
 line and is never printed. The output is deterministic (policies and arrays
-sorted); `--out` defaults to `prometheus/flashblade.rules.yml`, `--check`
-exits 1 when the committed file differs, `--silence-minutes` (default 10)
-is the floor of the silence window, `--array-label` (default `device_name`)
-is the label that names the array on every series, and `--array-name` is
-the value that label carries, once per array the receiver sees (live, it
-defaults to the array's own name). `tests/unit/test_telemetry_rules.py`
-regenerates the file from the fixture listing and compares it with the
-committed one, so a regenerate is also a test run. Regenerate when the
-array's policy listing changes; from 4.8.6 the resolution is per rule and
-the window follows the first rule's resolution.
+sorted).
+
+| Option | Meaning |
+| --- | --- |
+| `--out` | the file written, default `prometheus/flashblade.rules.yml` |
+| `--check` | exits 1 when the committed file differs |
+| `--silence-minutes` | the floor of the silence window, default 10 |
+| `--array-label` | the label that names the array on every series, default `device_name` |
+| `--array-name` | the value that label carries, once per array the receiver sees; live, it defaults to the array's own name |
+
+`tests/unit/test_telemetry_rules.py` regenerates the file from the fixture
+listing and compares it with the committed one, so a regenerate is also a
+test run. Regenerate when the array's policy listing changes and after a
+Purity upgrade, and compare; from 4.8.6 the resolution is per rule and the
+window follows the first rule's resolution.
 
 ## What the silence rule means
 
 With push there is no `up == 0`. `FlashBladeTelemetrySilent` fires, once
 per policy and array, when the policy's first metric has been absent for
-twice the policy's resolution or the floor, whichever is longer: on 4.6.4
-ten minutes for the one-minute policies and twenty for the ten-minute ones;
-on 4.8.8, where no policy is slower than five minutes, the ten minute floor
-for every policy.
-Silence has four causes the alert cannot tell apart (a dead array, a dead
-path, a disabled or detached target, a receiver fault), so the rulebook
-runs `playbooks/telemetry_check.yml`, which asks the management VIP whether
-the array is alive, the receiver whether it answers, and the array to run
-`GET /telemetry-targets/test`, and records a verdict of `array`, `receiver`,
-`pipeline` or `healthy`. One alert per policy means a single policy that
-stopped (replication on an array that replicates nothing, buckets on an
-array without an object store) fires alone; silence that one in
-Alertmanager rather than widening the window.
+twice the policy's resolution or the floor, whichever is longer. On 4.6.4
+that is ten minutes for the one-minute policies and twenty for the
+ten-minute ones; on 4.8.8, where no policy is slower than five minutes, it
+is the ten minute floor for every policy.
+
+Silence has four causes the alert cannot tell apart: a dead array, a dead
+path, a disabled or detached target, a receiver fault. The rulebook
+therefore runs `playbooks/telemetry_check.yml`, which asks the management
+VIP whether the array is alive, the receiver whether it answers, and the
+array to run `GET /telemetry-targets/test`, and records a verdict of
+`array`, `receiver`, `pipeline` or `healthy`. With one alert per policy, a
+single policy that stopped (replication on an array that replicates
+nothing, buckets on an array without an object store) fires alone; silence
+that one in Alertmanager rather than widening the window. The per-client
+policies get no silence rule: they push nothing while no client is active.
 
 `absent_over_time` carries only the labels its selector pins, so every
 silence rule names its array in the selector and sets `array_name` from
-that; the rulebook turns `array_name` into `target_array` through the
-`telemetry_array_names` map in the vars file (device name to inventory
-name; an array missing from the map is addressed by the label as it is),
-because an array names itself in telemetry by its own host name and not
-by its inventory name (`fb-a`). The per-client policies get
-no silence rule: they push nothing while no client is active. The translated names, the `device_name` attribute and the
-space and performance labels are confirmed against a Prometheus 3.16
-receiver; the one `verify:` left is the health gauge's
-enum (5 for every healthy component on 4.6.4, so any other value
-alerts). Regenerate after a Purity upgrade and compare.
+that. An array names itself in telemetry by its own host name, not by its
+inventory name (`fb-a`), so the rulebook turns `array_name` into
+`target_array` through the `telemetry_array_names` map in the vars file
+(device name to inventory name; an array missing from the map is addressed
+by the label as it is).
+
+The translated names, the `device_name` attribute and the space and
+performance labels are confirmed against a Prometheus 3.16 receiver. The
+one `verify:` left is the health gauge's enum (5 for every healthy
+component on 4.6.4, so any other value alerts).

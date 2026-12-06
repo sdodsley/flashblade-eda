@@ -6,17 +6,20 @@ the bridge playbook, its mock and its tests. The workflow definitions that
 consume the events are orchestrator/capacity_reclaim_approval.json and
 orchestrator/replication_paused_approval.json (orchestrator/README.md).
 
-Verified: the bridge against `tests/mock_orchestrator.py` from the unit
-test (`tests/unit/test_orchestrator_bridge.py`: token, post, 202 with an
-execution id, the `flashblade-eda/1` envelope for a capacity event and for
-a paused replica link, 401, 403, an unreachable orchestrator, an oversize
-event, missing credentials); `tests/replay_capacity.yml` replaying one
-event through the real capacity rules with `orchestrator_enabled` true
-against the mock; and the capacity route end to end on a live
-orchestrator, from the trigger through the approval to the reclaim job
-("On a live orchestrator" below; [VERIFICATION.md](VERIFICATION.md)). The
-contract comes from the upstream Syntara documentation and the 1.3.1 API;
-what no run exercises is listed under "Limitations".
+Verified:
+
+- the bridge against `tests/mock_orchestrator.py`, by
+  `tests/unit/test_orchestrator_bridge.py` ("Running the mock" lists the
+  cases);
+- one event replayed through the real capacity rules with
+  `orchestrator_enabled` true against the mock, by
+  `tests/replay_capacity.yml`;
+- the capacity route end to end on a live orchestrator, from the trigger
+  through the approval to the reclaim job ("On a live orchestrator" below;
+  [VERIFICATION.md](VERIFICATION.md)).
+
+The contract comes from the upstream Syntara documentation and the 1.3.1
+API; what no run exercises is listed under "Limitations".
 
 Availability: Red Hat ships the automation orchestrator as an add-on to
 Ansible Automation Platform 2.7 for OpenShift-based deployments only. No
@@ -26,13 +29,12 @@ describes that API as a technology preview that may change.
 
 ## What moves, what stays
 
-Two rules move: capacity at risk, and a paused bucket replica link (an
-approval then gates the resume, `orchestrator/replication_paused_approval.json`).
-Everything else stays in EDA: polling, the gates (`maintenance_active`,
-`automation_users`, the per-site switches), the throttles, notifications,
-the QoS caps, the containment actions and the file system links (a paused
-file system link has no pause flag to clear from here and is notified
-whatever the switches say).
+Two rules move: capacity at risk, and a paused bucket replica link, whose
+resume an approval then gates. Everything else stays in EDA: polling, the
+gates (`maintenance_active`, `automation_users`, the per-site switches),
+the throttles, notifications, the QoS caps, the containment actions and
+the file system links. A paused file system link has no pause flag to
+clear from here and is notified whatever the switches say.
 
 `orchestrator_enabled` (vars) is the switch:
 
@@ -44,14 +46,9 @@ whatever the switches say).
   whole event to the EDA trigger named by `orchestrator_paths.capacity`
   (or `.replication`). No request file is written and the approvals
   webhook is idle for that rule. The request, the approval and the reclaim
-  happen in the orchestrator workflow: an `aap_job_template` node raises
-  the capacity request with the event's fields as `extra_vars`, an
-  `approval` node waits, and an `aap_job_template` node runs the reclaim
-  with the request job's artifacts (`request_id`, `candidates`), the
-  event's `array` and the constants `rebuild_from_artifacts`,
-  `reclaim_action` and `approver`. The replication workflow notifies,
-  waits one hour for the approval and runs the resume with the event's
-  `array` and local bucket.
+  happen in the capacity workflow; the replication workflow notifies,
+  waits one hour for the approval and runs the resume. What each node
+  passes to its job template is in orchestrator/README.md.
 
 The switch is a literal in the rule's condition (`vars.orchestrator_enabled
 == true` / `== false`), because rulebook conditions take no filters or
@@ -62,15 +59,10 @@ The capacity rule has a 24 hour per-array throttle, the replication rule
 one hour per array and local bucket. A handoff that fails (the
 orchestrator is down, the token is refused, the service account is not
 bound) is recorded as a warning and is not retried until the throttle
-window has passed; nothing is written locally in that case unless
-`orchestrator_fallback_local` is on. Watch the alert log for
-`orchestrator_post` records with `severity: warning`. An approval the
-orchestrator is waiting for is decided in its UI, or from Slack through
-`slack/approval_bot.py`, which lists the pending approvals
-(`GET /api/v1/approvals?status=pending`) and decides one with
-`PATCH /api/v1/approvals/{id}` (`status`, and `decision_notes` naming the
-Slack user); the decision is recorded under the bot's own orchestrator
-identity (slack/README.md).
+window has passed, so watch the alert log for `orchestrator_post` records
+with `severity: warning`. An approval the orchestrator is waiting for is
+decided in its UI, or from Slack through `slack/approval_bot.py`, under
+the bot's own orchestrator identity (slack/README.md).
 
 ## The contract
 
@@ -160,11 +152,8 @@ The replication route sends the same envelope with `event_type`
 `local` (the bucket on the array), `remote`, `remote_object`, `direction`,
 `status`, `status_details`, `paused`, `lag_ms`, `lag_s`, `lagging`,
 `recovery_point_age_s`, `unhealthy`, `recovered`,
-`consecutive_issue_polls` and `escalate`. The definition reads
-`${trigger.event.array}`, `${trigger.event.data.local}`, `.remote`,
-`.remote_object`, `.status` and `.recovery_point_age_s` for its
-notifications and the approval prompt, and passes `target_array`, `bucket`
-(the local bucket) and a `reason` to the resume job.
+`consecutive_issue_polls` and `escalate`. Which of them the definition
+reads, and what it passes to the resume job, is in orchestrator/README.md.
 
 ### 4. The trigger on the workflow side
 
@@ -184,10 +173,10 @@ environment; the definition files use the placeholder `REPLACE_AT_SYNC`:
 }
 ```
 
-The shipped trigger also carries an `input_schema` that requires the
-envelope keys (`schema`, `event_type`, `array`, `maintenance_active`,
-`observed_at`, `data`), the route's event type and the array-name pattern
-the playbooks assert on.
+The shipped trigger also carries an `input_schema` (JSON Schema draft-07)
+that requires the envelope keys (`schema`, `event_type`, `array`,
+`maintenance_active`, `observed_at`, `data`), the route's event type and
+the array-name pattern the playbooks assert on.
 
 A webhook trigger and an EDA trigger may share a path; the EDA endpoint is
 `/api/v1/webhooks/eda/<path>`, the plain webhook `/api/v1/webhooks/<path>`.
@@ -294,17 +283,18 @@ and set `orchestrator_enabled: true` and the mock's URL in that vars file.
 Expected: one `orchestrator_post` record with status 202 and the envelope
 as one line in the record file.
 
-`tests/unit/test_orchestrator_bridge.py` does the same without a shell:
-it serves the mock in a thread on a free port bound to `fb_capacity` and
-`fb_replication`, checks the mock's own answers (200, 401, 403, 413, 202,
-the executions list), then runs the playbook with `ansible-playbook` for
-the accepted capacity case, a paused replica link on the replication path,
-a wrong secret, an unbound path, an unreachable orchestrator (a closed
-port; recorded as `status: -1`), an oversize event, missing credentials
-and an event without a `purefb_*` key, and checks that neither the secret
-nor any issued token appears in the playbook output. The playbook cases
-are skipped when `ansible-playbook` is not on the PATH. It runs in about
-a minute.
+`tests/unit/test_orchestrator_bridge.py` does the same without a shell.
+It serves the mock in a thread on a free port bound to `fb_capacity` and
+`fb_replication` and checks the mock's own answers (200, 401, 403, 413,
+202, the executions list). It then runs the playbook with
+`ansible-playbook` for the accepted capacity case (202 with an execution
+id and the `flashblade-eda/1` envelope), a paused replica link on the
+replication path, a wrong secret, an unbound path, an unreachable
+orchestrator (a closed port; recorded as `status: -1`), an oversize event,
+missing credentials and an event without a `purefb_*` key, and checks that
+neither the secret nor any issued token appears in the playbook output.
+The playbook cases are skipped when `ansible-playbook` is not on the PATH.
+The test runs in about a minute.
 
 ## Security notes
 
@@ -325,27 +315,20 @@ a minute.
 
 The capacity route is verified end to end on the upstream orchestrator
 code at the tag Red Hat ships as the 2026.8 release (API 1.3.1), beside
-the containerized platform of aap/README.md: a service account with a
-client credential, an `Ansible Automation Platform` credential and an
-`ansible_automation_platform` integration; `orchestrator/*.json`
-validated, created and published by `tools/ao_sync.py` (a second run
-reports every definition unchanged); a `purefb_capacity` event handed
-over by **FlashBlade - orchestrator post** (token, post, 202, one
-`orchestrator_post` record with the execution id); **FlashBlade - capacity
-request** running with `credential_names` resolved to the event array's
-credential. With nothing pending eradication the request publishes
-`candidate_count` 0, the condition takes its `false` port and the
-no-candidates notify completes the execution; with a destroyed file system
-on the array the request lists it, the execution pauses at the approval,
-the Slack bot's card carries the decision back and **FlashBlade - capacity
-reclaim** rebuilds the request from the artifacts and eradicates that one
-file system (`result: done`, nothing refused). `day2_grow_fs` runs from
-the API through its approval to the grow job and the closing notify, and
-publishing the DR drill definition creates its schedule
-(orchestrator/README.md, "Verified on a live instance"). The contract the
-definitions rely on (the unwrapped body, typed `${...}` values, artifacts
-and `job_url`, approver resolution, the publish-with-body versioning) is
-in orchestrator/README.md, "The orchestrator's contract".
+the containerized platform of aap/README.md. The orchestrator side is a
+service account with a client credential, an `Ansible Automation Platform`
+credential and an `ansible_automation_platform` integration, with
+`orchestrator/*.json` imported by `tools/ao_sync.py`. A `purefb_capacity`
+event handed over by **FlashBlade - orchestrator post** (token, post, 202,
+one `orchestrator_post` record with the execution id) starts the capacity
+workflow.
+
+What the workflows then did, with and without reclaim candidates, is in
+orchestrator/README.md, "Verified on a live instance", beside the file
+system growth and the drill schedule. The contract the definitions rely
+on (the unwrapped body, typed `${...}` values, artifacts and `job_url`,
+approver resolution, the publish-with-body versioning) is in
+orchestrator/README.md, "The orchestrator's contract".
 
 ## Limitations
 
@@ -356,15 +339,14 @@ in orchestrator/README.md, "The orchestrator's contract".
   of error answers. The mock implements them as the upstream documentation
   describes.
 - The paused-link route, the LED, QoS cap and quarantine forms and an
-  approval decided from Slack by this project's own bot instance are not
-  among the lab exit tests; they stand on the unit tests and the linter.
+  approval decided from Slack by this project's own bot instance have not
+  run on a live instance; they stand on the unit tests and the linter.
 - A failed handoff leaves no local request unless
   `orchestrator_fallback_local` is true; by default the alert-log warning
   is the only trace.
 - The bridge posts every event its rule lets through and does not look for
   an execution already open for the same array and object; the rule's
-  throttle (24 hours per array for capacity, one hour per array and bucket
-  for replication) is the only guard against a second execution.
+  throttle is the only guard against a second execution.
 - A retried launch of **FlashBlade - capacity request** raises a second
   request for the same event (the playbook keys requests on the array and
   the time, not on the event); a retried **FlashBlade - capacity reclaim**

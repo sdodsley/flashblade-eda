@@ -22,9 +22,9 @@ stated; a legacy FlashBlade on 4.5.6 (REST 2.17) is its replication peer
   `get_alerts(filter="state!='closed'")`, falls back to an unfiltered
   `get_alerts(limit=...)` if the filter answers 400 (logged once), and
   diffs the result locally. An alert is `open`, then `closing` once the
-  condition has cleared (1101 went there within a minute of the grow on the
-  lab and still answers the `state!='closed'` filter), then `closed`; the
-  plugin emits `closing` as its own transition and the rulebook logs it.
+  condition has cleared (within a minute for 1101; a `closing` alert still
+  answers the `state!='closed'` filter), then `closed`. The plugin emits
+  `closing` as its own transition and the rulebook logs it.
 - Alert fields: `action`, `code`, `component_name`, `component_type`,
   `created`, `description`, `duration`, `flagged`, `id`, `index`,
   `knowledge_base_url`, `name` (a numeric string, the plugin's
@@ -39,30 +39,28 @@ stated; a legacy FlashBlade on 4.5.6 (REST 2.17) is its replication peer
   failures, 1112 object replication connection requires attention, 1123
   default `pureuser` password, 1130 daily snapshot limit, 1139 syslog
   message drop (audit), 1140 superuser login with a password. Codes 1000
-  to 1099 are system, 1100 to 1199 customer controlled. The lab's six
-  open alerts are four 1112 and one 1140.
+  to 1099 are system, 1100 to 1199 customer controlled.
 - Audit fields: `arguments`, `command`, `id`, `ip_address`, `name`,
   `origin`, `scopes`, `subcommand`, `time`, `user`, `user_agent`,
   `user_interface`; the SDK model also has `system_event` and
   `correlation_id`. `user_agent` reads `pure/py-pure-client/<version>` for
-  SDK callers, which is how `automation_agent` is derived without a user
-  list; `automation_users` stays because the Manila driver and a QA
-  harness use the same client. The audits signal reads newest first in
-  pages of `audit_batch` and applies the time cursor locally, as on
-  FlashArray.
+  SDK callers, so `automation_agent` is derived without a user list;
+  `automation_users` stays because other SDK callers (the Manila driver, a
+  QA harness) send the same user agent. The audits signal reads newest
+  first in pages of `audit_batch` and applies the time cursor locally, as
+  on FlashArray.
 - Session fields: `event` (login, logout, failed attempts), `event_count`,
   `location`, `method` (`API token`, password), `start_time`, `end_time`,
-  `user`, `user_interface`, `identifying_details`. 116 on the lab.
+  `user`, `user_interface`, `identifying_details`.
 - Hardware: `identify_enabled`, `index`, `model`, `part_number`, `serial`,
   `slot`, `status`, `type` (`ch`, `fm`, `fb`, `eth`, `psu`, ...),
-  `details`, `speed`, `temperature`; 95 items on the lab, names like
-  `CH1.FB1`, `CH1.FM1.ETH1`. Blade: `raw_capacity`, `status`, `progress`,
-  `target`, `details` (evacuation progress); 10 blades. Drive:
-  `raw_capacity`, `status`, `type` (`DFM`), `progress`, `details`; 40
-  drives. Hardware connector: `connector_type`, `lane_speed`,
-  `port_speed`, `transceiver_type`. Link aggregation group: `lag_speed`,
-  `mac_address`, `port_speed`, `ports[]`, `status` (`healthy`); the lab's
-  `uplink` is 8 x 100 GbE.
+  `details`, `speed`, `temperature`; names like `CH1.FB1`,
+  `CH1.FM1.ETH1`. Blade: `raw_capacity`, `status`, `progress`, `target`,
+  `details` (evacuation progress). Drive: `raw_capacity`, `status`, `type`
+  (`DFM`), `progress`, `details`. Hardware connector: `connector_type`,
+  `lane_speed`, `port_speed`, `transceiver_type`. Link aggregation group:
+  `lag_speed`, `mac_address`, `port_speed`, `ports[]`, `status`
+  (`healthy`).
 - LLDP (`/network-interfaces/neighbors`, REST 2.20): `local_port.name`
   (`CH1.FM1.ETH1`), `neighbor_chassis` `{name, description, addresses[],
   id}` (a Cisco Nexus with its management address), `neighbor_port`
@@ -75,17 +73,16 @@ stated; a legacy FlashBlade on 4.5.6 (REST 2.17) is its replication peer
   extends it. The window suppresses every alert except 1016, 1026, 1101,
   1102, 1103, 1104, 1106, 1107, 1108, 1109, 1110, 1123 and 1130. There is
   no "environment" window. The gate reads false where the endpoint is
-  absent. `purefb_maintenance` wraps the post and the delete,
-  takes the timeout in hours and, with `extend`, deletes and re-posts an
-  existing window with the new timeout.
+  absent. `purefb_maintenance` wraps the post and the delete, takes the
+  timeout in hours and, with `extend`, deletes and re-posts an existing
+  window with the new timeout.
 - `/arrays`: `banner`, `default_inbound_tls_policy`,
   `encryption.data_at_rest`, `eradication_config {eradication_delay (ms),
   manual_eradication}`, `idle_timeout`, `network_access_policy`,
   `ntp_servers`, `time_zone`, `version`, `smb_mode`, `product_type`, `os`.
   There is no eradication-config endpoint; it is a field here and on each
-  file system, array-wide and one-way for retention. The write is `PATCH
-  /arrays {"eradication_config": {...}}` (unverified; "Containment and
-  holds" below).
+  file system, array-wide and one-way for retention ("Containment and
+  holds" below has the write).
 - `/arrays/space`: `capacity`, `parity`, `space {available_provisioned,
   available_ratio, data_reduction, destroyed, destroyed_virtual, shared,
   snapshots, total_physical, total_provisioned, total_used, unique,
@@ -99,22 +96,23 @@ stated; a legacy FlashBlade on 4.5.6 (REST 2.17) is its replication peer
   `resolution=1800000&start_time=-3h` returned 6 half-hour points;
   `protocol=nfs` works; `/arrays/nfs-specific-performance` adds
   per-op-class metadata rates and latencies.
-- `/arrays/clients/performance` is per client connection: the row `name` is
-  `<address>:<port>` (for example `192.0.2.10:893`), so the plugin splits it into
-  `client` and `client_port`; the figures are a lagged sample (a 4 s dd burst
-  showed on `/file-systems/performance` first) and the list is empty while
-  the array is idle. `sort=writes_per_sec-` and `limit` give the top N;
-  `/file-systems/performance` and `/buckets/performance` take the same.
-- `/hardware` reports an empty DFM bay on a //S as status `unclaimed` (the lab
-  has two of four bays populated per blade: 20 such rows) and `/drives` lists
-  the same bays as DFMs with status `unclaimed`, so the defaults of both
-  `hardware_ignore_status` and `drive_ignore_status` include it.
-- `/arrays/clients/performance` can answer "Service temporarily unavailable"
-  while every other read succeeds; the plugin logs it and skips the client
-  rows for that poll instead of failing the signal.
-- Some alerts (1112 on the lab) bump `updated` every minute without any other
-  change; the alert diff keys on state, severity, flag and summary, not on
-  `updated`.
+- `/arrays/clients/performance` is per client connection: the row `name`
+  is `<address>:<port>` (for example `192.0.2.10:893`), which the plugin
+  splits into `client` and `client_port`. The figures are a lagged sample
+  (a 4 s dd burst showed on `/file-systems/performance` first) and the
+  list is empty while the array is idle. `sort=writes_per_sec-` and
+  `limit` give the top N; `/file-systems/performance` and
+  `/buckets/performance` take the same. The endpoint can answer "Service
+  temporarily unavailable" while every other read succeeds; the plugin
+  logs it and skips the client rows for that poll instead of failing the
+  signal.
+- `/hardware` reports an empty DFM bay on a //S as status `unclaimed` and
+  `/drives` lists the same bay as a DFM with status `unclaimed`, so the
+  defaults of both `hardware_ignore_status` and `drive_ignore_status`
+  include it.
+- Some alerts (1112 on the lab) bump `updated` every minute without any
+  other change; the alert diff keys on state, severity, flag and summary,
+  not on `updated`.
 - `/quotas/users` and `/usage/users` (and the group forms) require a file
   system identifier (`file_system_names`), so they are read when alert
   1106 or 1107 arrives, never polled across every file system.
@@ -124,19 +122,14 @@ stated; a legacy FlashBlade on 4.5.6 (REST 2.17) is its replication peer
   requires `current_fleet_only`.
 - Telemetry on 2.21: `/telemetry-targets`, `/telemetry-metrics-policies`
   and `/telemetry-metrics-policies/rules` answer; `/telemetry-metrics`
-  answers 400. The SDK has these methods from FB_2_29 only, so the two
-  telemetry modules, `telemetry_check.yml` and the rule generator speak
-  REST ("Telemetry" below).
+  answers 400 ("Telemetry" below).
 - `/software-check`: `checks[]`, `details`, `software_upgrade_hops`,
-  `software_version`, `status`; `/software/installations` is absent on
-  2.21.
+  `software_version`, `status`.
 - `/log-targets/file-systems` and `/audit-file-systems-policies` answer
   400 "Operation not permitted" on the lab: file log targets are a
   directed-availability feature in 4.6.x.
-- `/bucket-audit-filter-actions` lists the 43 S3 actions (for example
-  `s3:PutObjectLegalHold`, `s3:All`) a bucket audit filter may select; a
-  filter takes actions and optional `s3_prefixes`, nothing else
-  ("Object audit" below).
+- `/bucket-audit-filter-actions` lists the S3 actions a bucket audit
+  filter may select ("Object audit" below).
 - Defaults that posture rules will flag: the NFS export policy `all` has
   one rule, client `*`, permission `rw`, access `no-squash`; the SMB share
   policy `_smb_share_allow_everyone` grants everyone read, change and full
@@ -149,8 +142,13 @@ stated; a legacy FlashBlade on 4.5.6 (REST 2.17) is its replication peer
 - Public access is a set of fields, not an endpoint:
   `Bucket.public_access_config {block_new_public_policies,
   block_public_access}`, `Bucket.public_status`,
-  `ObjectStoreAccount.public_access_config`; the 2.21 bucket item carries
-  both bucket fields, which is what the posture signal reads.
+  `ObjectStoreAccount.public_access_config`. The 2.21 bucket item carries
+  both bucket fields, and the posture signal reads them. On a bucket with
+  no public policy `public_status` reads `bucket-and-objects-not-public`
+  (not `none`), and the lab's buckets inherit `{block_public_access: true,
+  block_new_public_policies: true}` from the account. The signal counts a
+  bucket public only when the status names a public side without
+  `not-public`, or when `block_public_access` is false.
 - Syslog servers carry `services` (`management`, `data-audit`); there is
   no separate `log-targets/syslog` resource. `/syslog-servers/settings`
   has `ca_certificate` and `ca_certificate_group` per service.
@@ -158,27 +156,29 @@ stated; a legacy FlashBlade on 4.5.6 (REST 2.17) is its replication peer
 ## Syslog
 
 - Management syslog (Purity//FB 3.1.0+): up to three servers over UDP,
-  TCP or TLS, facility local6 or local7, programs `purity.alert`,
-  `purity.audit` and `purity.test`; sessions are logged too. The layouts
-  differ from FlashArray's:
+  TCP or TLS, facility local6 or local7, RFC 3164 by default (RFC 5424 is
+  a tunable), programs `purity.alert`, `purity.audit` and `purity.test`;
+  sessions are logged too. The layouts differ from FlashArray's.
+- A `purity.alert` line is
   `<ts> <fm-host> purity.alert: <SEVERITY> <State> - <array>: (Alert ID:
   <uuid>) <subject> [<code>] #012<details ... Severity: CRITICAL#012State:
   Open#012First Seen UTC Time: 2026 Nov 16 17:02:19 UTC#012First Seen Array
   Time: ...#012Array Name: ...#012Array ID: ...#012Purity//FB Version:
   ...#012Details: ...#012Suggested Action: ...#012Knowledge Base Article:
-  <url>`, the state one or more words (`Open`, `Closing`, `Closed`,
-  `Waiting To Downgrade`) and `Suggested Action` sometimes blank; the array
-  repeats an open alert's line every quarter hour for as long as the alert
-  stays open, with the same `First Seen UTC Time`, and
+  <url>`. The state is one or more words (`Open`, `Closing`, `Closed`,
+  `Waiting To Downgrade`) and `Suggested Action` is sometimes blank. The
+  array repeats an open alert's line every quarter hour while the alert
+  stays open, with the same `First Seen UTC Time`.
+- A `purity.audit` line is
   `<ts> <fm-host> purity.audit: - Adding audit entry. GUID=<guid>, ID=<n>,
   Time=<yyyy-mm-dd hh:mm:ss.ffffff>, User=<user>, Location=<ip>,
-  UI=CLI|GUI|REST, Command=<cmd>, Subcommand=<sub>, Arguments=<args>`,
-  from 4.8.8 with `, OriginName=<name>, OriginId=<id>` after the arguments
-  (`null` when unset) and nanoseconds in the time.
-  RFC 3164 by default; RFC 5424 is a tunable. The `purity.audit` and
-  `purity.alert` layouts are confirmed from live lines (the alert lines from
-  a Purity//FB 4.6.4 array under upgrade, PRI 178 = local6.crit); the
-  `purity.test` layout is from the FlashBlade Admin Guide 4.8.1.
+  UI=CLI|GUI|REST, Command=<cmd>, Subcommand=<sub>, Arguments=<args>`.
+  From 4.8.8 `, OriginName=<name>, OriginId=<id>` follows the arguments
+  (`null` when unset) and the time carries nanoseconds.
+- The `purity.audit` and `purity.alert` layouts are confirmed from live
+  lines (the alert lines from a Purity//FB 4.6.4 array under upgrade, PRI
+  178 = local6.crit); the `purity.test` layout is from the FlashBlade
+  Admin Guide 4.8.1.
 - Alert 1139 "Message Drop for Remote Syslog (Audit Related)" fires when a
   target drops data-audit messages; it is suppressed during a maintenance
   window, as is 1140.
@@ -190,8 +190,8 @@ stated; a legacy FlashBlade on 4.5.6 (REST 2.17) is its replication peer
   `path`, `op_code`, `op_name`, `f_type`, `result` (`success`,
   `err_access`), `create_disposition`, `tgt_path` on a rename. SMB audit
   needs Purity//FB 4.4/4.5, an AD join and SACLs set by the data owners
-  (control type `sacl`); NFS audit needs 4.8.0 (control type `policy`
-  with success and failure operations); HTTP access is never audited;
+  (control type `sacl`). NFS audit needs 4.8.0 (control type `policy`
+  with success and failure operations). HTTP access is never audited, and
   before 4.8 an SMB-audited file system refuses NFS mounts. Disabling
   audit drops pending records.
 - Object audit is not syslog: a per-bucket policy writes its records as
@@ -220,13 +220,14 @@ REST, all under `/api/2.21/`:
 
 - Log targets: `GET/POST/PATCH/DELETE log-targets/object-store?names=<n>`.
   POST body `{"bucket": {"name": "<bucket>"}, "log_name_prefix": {"prefix":
-  "<p>"}, "log_rotate": {"duration": <ms>}}`; `duration` 300000 to 86400000
-  ms (5 minutes to 24 hours; the array's own defaults, verified by a POST
-  with only the bucket set, are a `log_rotate` of 900000 ms, 15 minutes,
-  and the prefix `audit-logs`); a plain string for `log_name_prefix` is rejected
-  with "invalid value for log_name_prefix". Item: `{name, id, bucket{name,
-  id}, log_rotate{duration}, log_name_prefix{prefix}}`. A target in use by
-  a policy cannot be deleted; the module surfaces the array's message.
+  "<p>"}, "log_rotate": {"duration": <ms>}}`. `duration` runs from 300000
+  to 86400000 ms (5 minutes to 24 hours). A POST with only the bucket set
+  shows the array's defaults: a `log_rotate` of 900000 ms (15 minutes) and
+  the prefix `audit-logs`. A plain string for `log_name_prefix` is
+  rejected with "invalid value for log_name_prefix". Item: `{name, id,
+  bucket{name, id}, log_rotate{duration}, log_name_prefix{prefix}}`. A
+  target in use by a policy cannot be deleted; the module surfaces the
+  array's message.
 - Audit policies: `GET/POST/PATCH/DELETE audit-object-store-policies?names=<n>`.
   POST body `{"enabled": true, "log_targets": [{"name": "<lt>",
   "resource_type": "log-targets/object-store"}]}`; PATCH takes `enabled`,
@@ -301,15 +302,15 @@ The log objects, read back from `eda-log` after traffic from `eda-app`:
 
 - Key layout `<array id>/<log_name_prefix>/<yyyy>/<mm>/<dd>/<HHMMSS>.A<authority>.<sequence>.log`,
   for example `<array id>/audit_/2026/11/12/200500.A198.1.log`. `HHMMSS`
-  is the start of the rotation window, not the write time; one object per
-  authority (blade partition) that had records in the window, so the
-  objects of one window share the timestamp and differ in the authority
-  (12 objects for 14 records in the lab's one busy window); written within
-  seconds of the window closing (records from 20:08:50 appeared at
-  20:10:00 to 20:10:04 under `200500`). Lexical order of the keys under
-  the prefix is time order. An idle window produces no object at all, so a
-  missing object is not a dropped record; `stale` in the health event is
-  only meaningful where traffic is continuous.
+  is the start of the rotation window, not the write time. Each authority
+  (blade partition) that had records in the window writes one object, so
+  the objects of one window share the timestamp and differ in the
+  authority. They are written within seconds of the window closing
+  (records from 20:08:50 appeared at 20:10:00 to 20:10:04 under `200500`).
+  Lexical order of the keys under the prefix is time order. An idle window
+  produces no object at all, so a missing object is not a dropped record,
+  and `stale` in the health event is only meaningful where traffic is
+  continuous.
 - Content: one JSON object per line (NDJSON), plain text, no gzip, no
   `Records` wrapper. Fields: `eventId` (int, up to 2^56 range: keep it an
   integer, never a float), `eventTime` (ISO 8601 with milliseconds, `Z`),
@@ -337,12 +338,6 @@ The log objects, read back from `eda-log` after traffic from `eda-app`:
   re-listing the last `late_windows` windows for authorities that write
   late.
 
-- Bucket `public_status` reads `bucket-and-objects-not-public` on a bucket with no
-  public policy (not `none`), with `public_access_config` `{block_public_access:
-  true, block_new_public_policies: true}` inherited from the account on the lab;
-  the posture signal counts a bucket public only when the status names a public
-  side without `not-public`, or when `block_public_access` is false.
-
 ## Telemetry
 
 Probed on the lab array on Purity//FB 4.6.4 (REST 2.21) and again on
@@ -352,53 +347,16 @@ playbooks and `tools/telemetry_rules.py` speak REST, at the newest version
 the array serves: a 4.8.8 array answers every telemetry endpoint 404
 "Unsupported REST version for this endpoint" below 2.29.
 
-- On 4.8.8 a policy's rules name metrics collections. `GET
-  /telemetry-metrics-policies/rules` items are `{name "<policy>.<index>",
-  policy{name}, index, resolution, collection{name}, policy_version}`, one
-  per built-in policy, with a resolution of 30000 ms for the device,
-  file-system and bucket performance and connector policies and 300000 ms
-  for the rest (60000 and 600000 on 4.6.4). `GET
-  /telemetry-metrics-collections` lists 19 collections, each with
-  `default_resolution` and `supported_resolutions` (30 s to 24 h), `GET
-  /telemetry-metrics-collections/metrics` their members (`{group{name},
-  member{name}}`, 51 metrics, 36 behind the twelve policies) and `GET
-  /telemetry-metrics` the metric names; seven collections (busyness, subject
-  performance, histogram, delta and workload) belong to no policy. The
-  target's `enabled` flag, endpoint and source are as on 2.21.
-
-- Verified against a live Prometheus 3.16 receiver: the array POSTs to the
-  endpoint path exactly as given, so a Prometheus 3.x OTLP receiver needs
-  `<host>:9090/api/v1/otlp/v1/metrics` (`/api/v1/otlp` alone answers 404 and
-  nothing is stored); the first 60 s policies showed up within two minutes.
-  `GET /telemetry-targets/test` answers 400 with no body even while the
-  pushes land, so a 400 there does not mean the path is broken;
-  `telemetry_check.yml` therefore weighs the receiver's own answer too. The
-  resource attributes arrive as labels `device_name` and `device_id`; the
-  series carry `storage_type` (all, file, object), `space_type` (capacity,
-  total_physical, total_provisioned, available_provisioned, unique, virtual,
-  snapshots, shared, destroyed, destroyed_virtual), `op`, `proto`,
-  `resource_type`, `entity_name`, `err` and `transfer`. Two things the
-  live stream shows about rules: the per-client policies
-  (`device_client_perf_metrics`, `bucket_client_perf_metrics`) push
-  nothing while no client is active, so an `absent_over_time` on them
-  fires on an idle array and the generator gives them no silence rule; and
-  `storage_device_connector_err_ps` reports a steady `other` and `total`
-  count on the lab's uplinks (16/s on CH1.FM1.ETH1 and ETH4) that is not a
-  fault, so the connector rule counts only the named error kinds. The
-  array names itself in telemetry (`device_name` is its own host name), not
-  by its inventory name, so `alertmanager.yml` maps the label through
-  `telemetry_array_names`; without the map a playbook addressed to the
-  device name finds no host and runs against nothing.
 - Targets: `GET /telemetry-targets`.
   `POST /telemetry-targets?names=<n>` body `{"endpoint":
   "<host>:<port>[/<path>]", "transport": "otlp-http-protobuf" |
   "otlp-http-protobuf-without-tls", "source": {"name": "<network
   interface>"}}`. The endpoint carries no scheme ("Endpoint must be in the
   form '<hostname>:<port>' or '<hostname>:<port>/<path>' and reachable
-  over the network"); the array opens a TCP connection at creation and
-  refuses an endpoint nothing listens on, so a listener must exist before
-  the module can create the target (the module strips a scheme with a
-  warning). `source` is required and names one of the array's network
+  over the network"); the module strips one with a warning. The array
+  opens a TCP connection at creation and refuses an endpoint nothing
+  listens on, so a listener must exist before the module can create the
+  target. `source` is required and names one of the array's network
   interfaces: a data VIP works; the string `management` is "invalid value
   for source" and `{"name": "management"}` is "Network does not exist".
   `vendor` is "Invalid body parameter: vendor" on 2.21 (a later field).
@@ -408,15 +366,17 @@ the array serves: a 4.8.8 array answers every telemetry endpoint 404
   `ca_certificate`, `ca_certificate_group`, `client_certificate`,
   `resource_attributes`.
 - `GET /telemetry-targets/test?names=<n>` on 4.6.4 answers 400 with an
-  empty body, against a port that is not an OTLP receiver and against a
-  receiver that is storing the pushes alike. On 4.8.8 it answers 200 with
-  one item per controller: `{component_name "CH1.FB8", component_address,
-  description "Test network connectivity using netcat (nc)", destination
+  empty body whether the endpoint is a receiver that stores the pushes or
+  a port that is no OTLP receiver at all, so a 400 there does not mean
+  the path is broken. On 4.8.8 it answers 200 with one item per
+  controller: `{component_name "CH1.FB8", component_address, description
+  "Test network connectivity using netcat (nc)", destination
   "<host>:<port>", enabled, resource{name, id, resource_type
   "telemetry-targets"}, result_details "Successfully verified network
   connectivity to the target ..."}`, a TCP reachability test rather than a
-  metric push. The module's `test` option returns `{status, ok, body}` and
-  `telemetry_check.yml` treats anything but 200 as a failed test.
+  metric push. The module's `test` option returns `{status, ok, body}`;
+  `telemetry_check.yml` treats anything but 200 as a failed test and,
+  when `prometheus_url` is set, asks the receiver as well.
 - Policies: `GET /telemetry-metrics-policies` lists 12 built-in policies
   (`bucket_client_perf_metrics`, `bucket_perf_metrics`,
   `bucket_space_metrics`, `device_client_perf_metrics`,
@@ -432,8 +392,8 @@ the array serves: a 4.8.8 array answers every telemetry endpoint 404
   `purefb_telemetry_target` adds itself to each named policy's list
   without removing other targets; `purefb_telemetry_policy` enforces the
   full list.
-- Rules: `GET /telemetry-metrics-policies/rules` lists 35 rules `{name
-  "<policy>.<n>", policy{name}, index, metric_name, resolution}`;
+- Rules on 2.21: `GET /telemetry-metrics-policies/rules` lists 35 rules
+  `{name "<policy>.<n>", policy{name}, index, metric_name, resolution}`;
   `resolution` is 60000 ms for `device_perf_metrics`,
   `device_space_metrics` and `device_connector_metrics` and 600000 ms for
   the rest. Metric names are OTLP dotted: `storage.device.bw_bpo`,
@@ -447,21 +407,54 @@ the array serves: a 4.8.8 array answers every telemetry endpoint 404
   `.space_reduction`; `storage.device.bucket.client.latency_us`,
   `.op_count`; `storage.device.obj_store_account.obj_count`,
   `.space_bytes`, `.space_reduction`.
+- On 4.8.8 a policy's rules name metrics collections. `GET
+  /telemetry-metrics-policies/rules` items are `{name "<policy>.<index>",
+  policy{name}, index, resolution, collection{name}, policy_version}`, one
+  per built-in policy. The resolution is 30000 ms for the device,
+  file-system and bucket performance and connector policies and 300000 ms
+  for the rest. `GET /telemetry-metrics-collections` lists 19
+  collections, each with `default_resolution` and `supported_resolutions`
+  (30 s to 24 h); `GET /telemetry-metrics-collections/metrics` lists
+  their members (`{group{name}, member{name}}`, 51 metrics, 36 behind the
+  twelve policies); `GET /telemetry-metrics` lists the metric names. Seven
+  collections (busyness, subject performance, histogram, delta and
+  workload) belong to no policy. The target's `enabled` flag, endpoint
+  and source are as on 2.21.
+- The array POSTs to the endpoint path exactly as given, so a Prometheus
+  3.x OTLP receiver needs `<host>:9090/api/v1/otlp/v1/metrics`;
+  `/api/v1/otlp` alone answers 404 and nothing is stored. On a Prometheus
+  3.16 receiver the first 60 s policies showed up within two minutes.
 - In Prometheus (the OTLP receiver with `translation_strategy:
   UnderscoreEscapingWithSuffixes`) a dotted name becomes underscores,
-  `storage_device_iops`, and the resource attributes (the device name
-  among them) become labels when `otlp.promote_all_resource_attributes`
-  is true. Confirmed on a Prometheus 3.16 receiver: the array
-  name arrives as `device_name` (with `device_id`), which is the generator's
-  default `--array-label`; every generated rule copies it into a fixed
-  `array_name` label (a rulebook condition cannot index a label by a
-  variable name, so `alertmanager.yml` reads `event.alert.labels.array_name`).
+  `storage_device_iops`, and the resource attributes become labels when
+  `otlp.promote_all_resource_attributes` is true: the array arrives as
+  `device_name` and `device_id`. `device_name` is the generator's default
+  `--array-label`, and every generated rule copies it into a fixed
+  `array_name` label, because a rulebook condition cannot index a label
+  by a variable name (`alertmanager.yml` reads
+  `event.alert.labels.array_name`).
+- The array names itself in telemetry: `device_name` is its own host
+  name, not its inventory name. `alertmanager.yml` maps the label through
+  `telemetry_array_names`; without the map a playbook addressed to the
+  device name finds no host and runs against nothing.
+- The series carry `storage_type` (all, file, object), `space_type`
+  (capacity, total_physical, total_provisioned, available_provisioned,
+  unique, virtual, snapshots, shared, destroyed, destroyed_virtual), `op`,
+  `proto`, `resource_type`, `entity_name`, `err` and `transfer`.
   `storage_device_health` is one gauge per component (`component_name`,
   `component_type`) reading 5 for every healthy component; the enum is not
   published, so the rule alerts on any other value. `storage_device_alerts`
-  is one series per open alert valued with its code and labelled with
-  severity, summary, component and knowledge base link; `storage_device_info`
-  carries `device_os`, `device_type` and `device_vers`.
+  is one series per open alert, valued with its code and labelled with
+  severity, summary, component and knowledge base link.
+  `storage_device_info` carries `device_os`, `device_type` and
+  `device_vers`.
+- The per-client policies (`device_client_perf_metrics`,
+  `bucket_client_perf_metrics`) push nothing while no client is active.
+  An `absent_over_time` on them fires on an idle array, so the generator
+  gives them no silence rule.
+- `storage_device_connector_err_ps` reports a steady `other` and `total`
+  count on healthy uplinks (16/s on the lab), so the connector rule counts
+  only the named error kinds.
 - Alertmanager payload (`ansible.eda.alertmanager` with `data_alerts_path
   alerts`, `data_host_path ""`, `data_path_separator "."`): one event per
   alert, `event.alert.status` firing or resolved,
@@ -478,27 +471,23 @@ for these facts), and `fb-b`, a legacy FlashBlade on 4.5.6 (REST 2.17).
   management_address, replication_addresses[], version, status,
   remote{name, id}, type "async-replication", os, encrypted,
   throttle{default_limit, window_limit, window{start, end}},
-  ca_certificate_group}`; `status` reads `connecting` from creation and
-  `connected` once up; the peer shows the same `id` with
-  `management_address` null and `replication_addresses` `[]` while
-  connecting. A connection created with `replication_addresses` (the
-  module's `target_repl`, the CLI's `--replication-address`) between two
-  arrays with no NAT between them stays `connecting` with "Internal
-  error." on the object path, in both directions, although the
-  replication VIPs reach each other at 9000 bytes; created with the
-  management address and the connection key alone it is
-  `partially_connected` in 15 s and `connected` in a minute (knowledge
-  base KB0034025 describes this). A replica link appears `idle` on both
-  sides within 15 s of the POST and the peer's copy reads
-  `promotion_status demoted, writable false`; a promote (`PATCH /file-systems requested_promotion_state
-  promoted`) completes within a minute, and the demote on the 4.5.6 peer
-  needs `discard_non_snapshotted_data=true` ("Demoting a file system
-  will restore the file system from the latest snapshot because creating
-  an undo snapshot is not supported"), which is what `dr_drill_discard`
-  switches on. The `replication` signal reports a connecting one in
+  ca_certificate_group}`. `status` reads `connecting` from creation and
+  `connected` once up; while connecting, the peer shows the same `id` with
+  `management_address` null and `replication_addresses` `[]`. The
+  `replication` signal reports a connecting connection in
   `connections_down` and as `purefb_array_connection` with `connected
   false`; `throttled` is true when `default_limit` or `window_limit` is
   set.
+- Create the connection with the management address and the connection
+  key alone: it is `partially_connected` in 15 s and `connected` in a
+  minute. Created with `replication_addresses` (the module's
+  `target_repl`, the CLI's `--replication-address`) between two arrays
+  with no NAT between them, it stays `connecting` with "Internal error."
+  on the object path, in both directions, although the replication VIPs
+  reach each other at 9000 bytes (knowledge base KB0034025 describes
+  this).
+- A replica link appears `idle` on both sides within 15 s of the POST,
+  and the peer's copy reads `promotion_status demoted, writable false`.
 - `GET /file-system-replica-links` item (SDK `FileSystemReplicaLink`)
   `{id, direction (inbound | outbound), lag (ms), status (replicating,
   idle, unhealthy, paused, ...), status_details, link_type,
@@ -513,28 +502,30 @@ for these facts), and `fb-b`, a legacy FlashBlade on 4.5.6 (REST 2.17).
   without an endpoint yields an empty list; `replication_ok_statuses`
   (default replicating, idle, connected, healthy) decides what counts as
   unhealthy and `replication_lag_warn_s` what counts as lagging.
-- Two scratch file systems on `fb-a` serve the tests: `eda-dr-demo` (1 GiB,
+- A file system that has ever carried a legal hold cannot be linked ("File
+  system with legal holds applied does not support replication"), so two
+  scratch file systems on `fb-a` serve the tests: `eda-dr-demo` (1 GiB,
   NFSv3, the legacy rule for the client VM) carries the legal hold, and
   `eda-dr-link` is the replicated one (`POST
   /file-system-replica-links?local_file_system_names=eda-dr-link&remote_names=<peer>&remote_file_system_names=eda-dr-link`).
-  A file system that has ever carried a legal hold cannot be linked
-  ("File system with legal holds applied does not support replication"),
-  which is why there are two.
 - Promotion: `PATCH /file-systems?names=<fs> {"requested_promotion_state":
   "promoted" | "demoted"}` (`FileSystemPatch.requested_promotion_state`;
-  `purefb_fs` has `promote` and `discard_snaps`); `promotion_status` reads
-  the result back; a demote is only allowed on a file system in a replica
-  link. `tasks/dr_drill_one.yml` promotes on the peer, waits for
-  `promotion_status`, reads the file system's space and export, and
-  demotes in an always block, with `discard_non_snapshotted_data` only
-  when `dr_drill_discard` is true.
+  `purefb_fs` has `promote` and `discard_snaps`). `promotion_status` reads
+  the result back, and a promote completes within a minute. A demote is
+  only allowed on a file system in a replica link, and on the 4.5.6 peer
+  it needs `discard_non_snapshotted_data=true` ("Demoting a file system
+  will restore the file system from the latest snapshot because creating
+  an undo snapshot is not supported"). `tasks/dr_drill_one.yml` promotes
+  on the peer, waits for `promotion_status`, reads the file system's
+  space and export, and demotes in an always block, with
+  `discard_non_snapshotted_data` only when `dr_drill_discard` is true.
 - A paused bucket link is resumed with
   `everpure.flashblade.purefb_bucket_replica paused: false`, which needs
   the link's `name`, `target`, `target_bucket` and `credential`;
   `replication_resume.yml` reads them from `GET
   /bucket-replica-links?local_bucket_names=<bucket>` first.
 - Alert 1112 (object replication connection requires attention) is the
-  array's own view of the same state; four are open on the lab.
+  array's own view of the same state.
 
 ## Containment and holds
 
@@ -555,9 +546,9 @@ and write them.
   {"name": "<p>"}}` (`FileSystemPatch.qos_policy`, the `qos_cap.yml`
   path) and the same on `/buckets`. Clearing is `{"qos_policy": {"name":
   ""}}`, the empty-name form, which the array accepts; `purefb_qos` tries
-  it first and `{"qos_policy": null}` second. `state: absent` clears the policy from every object that
-  carries it (read from `/file-systems` and `/buckets` `qos_policy.name`)
-  before deleting it.
+  it first and `{"qos_policy": null}` second. `state: absent` clears the
+  policy from every object that carries it (read from `/file-systems` and
+  `/buckets` `qos_policy.name`) before deleting it.
 - Sessions and locks: `GET /file-systems/sessions` (optional
   `protocols=nfs|smb`), `GET /file-systems/locks` and `GET
   /file-systems/open-files?protocols=smb` exist on 2.21 (`nfs` is
@@ -587,14 +578,14 @@ and write them.
   the `nfs.rules` string, `"192.0.2.10(rw,no_root_squash)"`, several
   entries separated by a space, written with `PATCH
   /file-systems?names=<fs> {"nfs": {"rules": "..."}}` or `purefb_fs
-  nfs_rules`. `quarantine_client.yml` handles both: a rule `client <ip>
-  permission ro access root-squash` posted before the policy's first rule
-  (found again by `client == <ip>` and `permission ro` for the release),
-  or the client's legacy entry rewritten from `rw` to `ro` after
-  re-reading the string; the rule is the state. The lab's scratch file
-  systems `eda-demo-quota` and `eda-dr-demo` use the legacy string with
-  the one client, which is what the quarantine test exercises; the
-  default export policy `all` has rule `all.1` `* rw no-squash`.
+  nfs_rules`. `quarantine_client.yml` handles both. In a policy it posts
+  a rule `client <ip> permission ro access root-squash` before the
+  policy's first rule and finds it again for the release by `client ==
+  <ip>` and `permission ro`. In the legacy string it re-reads the string
+  and rewrites the client's entry from `rw` to `ro`. Either way the rule
+  is the state. The lab's scratch file systems `eda-demo-quota` and
+  `eda-dr-demo` use the legacy string with the one client, which is what
+  the quarantine test exercises.
 - Legal holds (REST 2.17 and later): `GET /legal-holds`, item `{name, id,
   description, realms}`; SDK
   `post_legal_holds(names=, hold=flashblade.LegalHold(description=))`,
@@ -604,11 +595,11 @@ and write them.
   `post_legal_holds_held_entities(names=[hold], file_system_names=[fs],
   paths=[path], recursive=)`. A held entity is released with `PATCH
   /legal-holds/held-entities?names=<hold>&file_system_names=<fs>&paths=<path>&released=true`
-  (SDK `patch_legal_holds_held_entities(..., released=True)`): a DELETE
-  answers 405, a PATCH without `released` says 'Patch on held entities
-  requires "released"=true', a directory needs `recursive=true` on the
+  (SDK `patch_legal_holds_held_entities(..., released=True)`). A DELETE
+  answers 405, and a PATCH without `released` says 'Patch on held entities
+  requires "released"=true'. A directory needs `recursive=true` on the
   release as on the hold ("Can't apply or release legal holds to
-  directories without the recursive flag"), a hold still in use cannot be
+  directories without the recursive flag"). A hold still in use cannot be
   deleted, and a hold applied or released moments ago stays in use for
   several seconds, so the module retries the delete for up to 30 s. The
   object-side hold (`put_object_legal_hold` over S3) is a different
@@ -618,12 +609,12 @@ and write them.
   (verified on an open alert: flag, a second flag unchanged, unflag).
 - Eradication config: `/arrays` carries `eradication_config
   {eradication_delay (ms), manual_eradication}` (`all-enabled` on the
-  lab; the other values are `all-disabled` and `partially-enabled`); the
+  lab; the other values are `all-disabled` and `partially-enabled`). The
   write is `PATCH /arrays {"eradication_config": {...}}` (SDK
-  `patch_arrays(array=flashblade.Array(eradication_config=flashblade.ArrayEradicationConfig(...)))`),
-  unverified: the module runs in check mode only on the lab (no change at
-  the array's own values, a longer delay reported as a change) and never
-  writes there. `purefb_eradication` takes the delay in whole days
+  `patch_arrays(array=flashblade.Array(eradication_config=flashblade.ArrayEradicationConfig(...)))`)
+  and is unverified: on the lab the module runs in check mode only (no
+  change at the array's own values, a longer delay reported as a change)
+  and never writes. `purefb_eradication` takes the delay in whole days
   (1 to 30) and treats the setting as a ratchet: it refuses to shorten the
   delay or re-enable manual eradication unless `force` is true.
 - Certificates: `/certificates` item `{name, certificate_type
@@ -663,26 +654,22 @@ and write them.
 - No module exists in 1.29.0 for maintenance windows, QoS policies, alert
   flagging, session or lock termination, audit policies, log targets,
   telemetry targets or legal holds ([DESIGN.md](DESIGN.md), "Collection
-  gaps"); the eleven under `plugins/modules/` of this repository fill
-  those gaps, `playbooks/tasks/fb_rest.yml` covers the raw calls that
-  remain (the user quota reads, the export string rewrite, the promotion
-  state, the telemetry test), and `tasks/s3_object.yml` does the object
-  legal hold over S3 (`put_object_legal_hold`). Only `purefb_realm` has
-  a QoS option in 1.29.0.
+  gaps"); only `purefb_realm` has a QoS option. The eleven modules under
+  `plugins/modules/` of this repository fill those gaps.
+  `playbooks/tasks/fb_rest.yml` covers the raw calls that remain (the user
+  quota reads, the export string rewrite, the promotion state, the
+  telemetry test), and `tasks/s3_object.yml` does the object legal hold
+  over S3 (`put_object_legal_hold`).
 - `purefb_log_target`, `purefb_audit_policy` and
   `purefb_bucket_audit_filter` are written in the collection's style
-  (DOCUMENTATION, EXAMPLES, RETURN,
-  check mode, idempotent, the collection's `module_utils.purefb` for
-  `get_system` and `purefb_argument_spec`), on the SDK models
-  `LogTargetsObjectStorePost` / `LogTargetsObjectStore` (`Reference`,
-  `AuditLogNamePrefix`, `AuditLogRotate`), `AuditObjectStorePoliciesPost` /
-  `AuditObjectStorePoliciesPatch` (`ReferenceWritable` with
-  `resource_type log-targets/object-store`) and `BucketAuditFilterPost`
-  ("Object audit" above). `purefb_log_target` takes `log_rotate` as
-  `5m` to `24h` and converts to ms; `purefb_bucket_audit_filter`
-  recreates a filter that differs, because the array has no PATCH for
-  them; `purefb_audit_policy` makes the member set exactly `buckets` and
-  removes the members before an absent policy.
+  (DOCUMENTATION, EXAMPLES, RETURN, check mode, idempotent, the
+  collection's `module_utils.purefb` for `get_system` and
+  `purefb_argument_spec`), on the SDK models listed under "Object audit"
+  above. `purefb_log_target` takes `log_rotate` as `5m` to `24h` and
+  converts to ms. `purefb_bucket_audit_filter` recreates a filter that
+  differs, because the array has no PATCH for filters.
+  `purefb_audit_policy` makes the member set exactly `buckets` and
+  removes the members before it removes the policy.
 - The other eight are in the same style, all with check mode and
   idempotent: `purefb_telemetry_target` (REST: `name`, `endpoint` as
   `host:port[/path]`, `transport`, `source`, `enabled`, `policies` to
@@ -723,14 +710,14 @@ and write them.
 
 ## Identity and audit attribution
 
-- Any other automation that shares the array account appears in the audit
-  log exactly as an operator would; change control cannot tell them
-  apart. Name the automation account in `automation_users` so its records
-  are logged and not acted on; `automation_agent` from `user_agent` is a
-  second hint, not a replacement. Running the automation as a dedicated
-  service account is not optional. Fleet operations need a
-  directory-service user; a local admin gets 403 on `context_names`
-  calls. [SECURITY.md](../SECURITY.md) states the two-credential policy.
+- Automation that shares an operator's array account appears in the audit
+  log exactly as the operator would, and change control cannot tell them
+  apart: run the automation as a dedicated service account. Name that
+  account in `automation_users` so its records are logged and not acted
+  on; `automation_agent` from `user_agent` is a second hint, not a
+  replacement. Fleet operations need a directory-service user; a local
+  admin gets 403 on `context_names` calls.
+  [SECURITY.md](../SECURITY.md) states the two-credential policy.
 
 ## ansible-rulebook 1.3.x
 
@@ -750,9 +737,9 @@ and write them.
   `runbooks/<code>.yml`).
 - `localhost` must be in the inventory.
 - The stock `ansible.eda` sources (webhook, generic, tick, alertmanager)
-  resolve only
-  from `ANSIBLE_COLLECTIONS_PATH`; `env.sh` puts `~/.ansible/collections`
-  on it, with `./collections` in front when that directory exists.
+  resolve only from `ANSIBLE_COLLECTIONS_PATH`; `env.sh` puts
+  `~/.ansible/collections` on it, with `./collections` in front when that
+  directory exists.
 - `ansible.eda.tick` carries nothing a condition can read the clock from,
   so `housekeeping.yml` runs its playbooks on every tick and the
   playbooks decide by the date: `showback.yml` skips when today's ledger
@@ -776,21 +763,20 @@ and write them.
 - Rules are first-match unless `match_multiple_rules` is set. `is match`
   compares an int by its digits and never matches a dict, and `(x is not
   defined or x is match(...))` accepts an absent or a well-formed field.
-
 - The activation worker gives a start sixty seconds to become ready
   (`RULEBOOK_READINESS_TIMEOUT_SECONDS`, the platform's default) and stops
-  the container as unresponsive otherwise. Ready means the first heartbeat,
-  which ansible-rulebook sends once its rulesets run. Before that it
-  decrypts every value the activation's credentials inject, extra vars and
-  environment alike, with one `ansible-vault` process each, a second or
-  more apiece: an activation with four credentials and 34 injected values
-  sent its first heartbeat after 57 seconds or not at all, the same
-  rulebook with two credentials and 24 values after 39. The rest is small:
-  one `ansible-galaxy collection list` for every FQCN the rulebook names (a
-  source or a filter), the rule engine's Java start and the source's
-  imports, six to twelve seconds standalone. An activation therefore
-  carries only the credentials its rulebook uses, and activations are
-  started one at a time.
+  the container as unresponsive otherwise. Ready means the first
+  heartbeat, which ansible-rulebook sends once its rulesets run. Before
+  that it decrypts every value the activation's credentials inject, extra
+  vars and environment alike, with one `ansible-vault` process each, a
+  second or more apiece. An activation with four credentials and 34
+  injected values sent its first heartbeat after 57 seconds or not at
+  all; the same rulebook with two credentials and 24 values took 39. The
+  rest is small, six to twelve seconds standalone: one `ansible-galaxy
+  collection list` for every FQCN the rulebook names (a source or a
+  filter), the rule engine's Java start and the source's imports. An
+  activation therefore carries only the credentials its rulebook uses,
+  and activations are started one at a time.
 
 ## Containerized platform
 
@@ -801,25 +787,26 @@ seed, the two images and the activations are written around;
 - The controller's task container keeps a container image store of its
   own, and the EDA activation workers start activations through the host
   user's podman service, whose storage the installer configures
-  separately; neither is the host user's command-line store. An image that
-  exists only there (`localhost/flashblade-eda-ee` built on the same
-  machine) fails at job or activation start with "pinging container
-  registry localhost", because a `localhost/` name the store lacks is
-  pulled from a registry called localhost. Either push both images to a
-  registry the platform can pull from (the private automation hub counts)
-  or load each into the store that needs it: the execution environment
-  with `podman save localhost/flashblade-eda-ee:latest | podman exec -i
+  separately; neither is the host user's command-line store. An image
+  built on the same machine (`localhost/flashblade-eda-ee`) exists only
+  in the command-line store and fails at job or activation start with
+  "pinging container registry localhost", because a `localhost/` name
+  the store lacks is pulled from a registry called localhost. Either push
+  both images to a registry the platform can pull from (the private
+  automation hub counts) or load each into the store that needs it: the
+  execution environment with `podman save
+  localhost/flashblade-eda-ee:latest | podman exec -i
   automation-controller-task podman load`, the decision environment with
   `podman save localhost/flashblade-eda-de:latest | podman --remote load`
   (the socket the activation workers use).
 - A decision environment created through the API defaults to the pull
-  policy `always`; an activation on a locally loaded image then fails to
+  policy `always`. An activation on a locally loaded image then fails to
   start with "x509: certificate is valid for <platform host>, not
-  localhost", the worker's pull of `localhost/...` meeting the gateway's
-  certificate. `aap_eda_de_pull_policy` is `missing` by default and `never`
-  for an image loaded as above, so that the worker never asks a registry
-  for the `localhost/` name; `aap_ee_pull: missing` does the same for the
-  execution environment.
+  localhost": the worker's pull of `localhost/...` meets the gateway's
+  certificate. `aap_eda_de_pull_policy` is `missing` by default; set it
+  to `never` for an image loaded as above, so that the worker never asks
+  a registry for the `localhost/` name. `aap_ee_pull: missing` does the
+  same for the execution environment.
 - A job's execution environment reaches a service on the platform host
   only as `host.containers.internal`; the host's own address and loopback
   point back at the container. The orchestrator credential's
@@ -840,81 +827,81 @@ seed, the two images and the activations are written around;
   a type a template already carries, and the EDA controller refuses two
   credentials on one activation whose injectors name the same variable.
   Every `FlashBlade - <array>` credential injects `fb_url`, `api_token`
-  and `credential_array`, which is why one `FlashBlade fleet` credential
-  carries every array (`purefb_fleet_json` on the controller,
-  `purefb_arrays` on the EDA side, the JSON list the source plugins
-  accept) and the per-array credentials serve launches that pin an array.
-  The `FlashBlade object store` type's `FB_OBJ_*` names belong to that
-  type alone, so its credential sits beside the fleet, platform-user and
-  orchestrator credentials; a second object-store array is a second
-  `FlashBlade object store - <array>` credential, a second object-audit
-  activation and a credential chosen at launch for the S3 templates,
-  never two such credentials on one template or activation.
-  `tools/activation_audit.py` leaves the injected keys (`purefb_arrays`,
-  `config_arrays`) out of its comparison for the same reason.
+  and `credential_array`, so one `FlashBlade fleet` credential carries
+  every array (`purefb_fleet_json` on the controller, `purefb_arrays` on
+  the EDA side, the JSON list the source plugins accept) and the
+  per-array credentials serve launches that pin an array. The `FlashBlade
+  object store` type's `FB_OBJ_*` names belong to that type alone, so its
+  credential sits beside the fleet, platform-user and orchestrator
+  credentials. A second object-store array is a second `FlashBlade object
+  store - <array>` credential, a second object-audit activation and a
+  credential chosen at launch for the S3 templates, never two such
+  credentials on one template or activation. `tools/activation_audit.py`
+  leaves the injected keys (`purefb_arrays`, `config_arrays`) out of its
+  comparison, because the fleet credential injects them.
 - Activations run with host networking: a listener inside an activation
-  (the syslog and Alertmanager sources) listens on the host's port, so the
-  arrays' syslog servers and Alertmanager address the platform host
-  itself, the host firewall admits `syslog_port` over TCP and UDP and
-  `alertmanager_port` over TCP, and a sibling project's activations on the
-  same host take ports of their own. The webhook rulesets have no platform
-  variant, so those two are the only ports the FlashBlade activations
-  bind; the example vars keep the standalone ports.
+  (the syslog and Alertmanager sources) listens on the host's port. The
+  arrays' syslog servers and Alertmanager therefore address the platform
+  host itself, the host firewall admits `syslog_port` over TCP and UDP
+  and `alertmanager_port` over TCP, and a sibling project's activations
+  on the same host take ports of their own. The webhook rulesets have no
+  platform variant, so those two are the only ports the FlashBlade
+  activations bind; the example vars keep the standalone ports.
 - An activation created while several others are still starting can fail
   its readiness check ("Activation is unresponsive. Readiness check for
   ansible-rulebook timed out") a few times before it runs; the seed
   enables them ten seconds apart and the on-failure restart policy carries
   the rest.
 - The activations listing (`GET /api/eda/v1/activations/`) is the EDA
-  controller's slowest call: on the lab it takes nine to eleven seconds
-  whatever the page size (page 5 and page 20 alike, with twenty-five
-  activations, a few thousand audit rows and two API workers), right at
-  the gateway's limit, and when the gateway times it out it ejects the EDA
-  API upstream for a while, so every reader gets 503 for the next seconds
-  to minutes. A read filtered by `name=` or a single activation's detail
-  answers in about a second. The seed and `tools/activation_audit.py`
-  therefore read each activation they own by its full name, one request
-  per platform rulebook file, and never list; both retry a transient
-  answer (5xx, 403, and on a read a dropped connection) for about two
-  minutes.
+  controller's slowest call. On the lab (twenty-five activations, a few
+  thousand audit rows, two API workers) it takes nine to eleven seconds
+  whatever the page size, right at the gateway's limit. When the gateway
+  times it out it ejects the EDA API upstream for a while, and every
+  reader gets 503 for seconds to minutes. A read filtered by `name=` or a
+  single activation's detail answers in about a second. The seed and
+  `tools/activation_audit.py` therefore read each activation they own by
+  its full name, one request per platform rulebook file, and never list;
+  both retry a transient answer (5xx, 403, and on a read a dropped
+  connection) for about two minutes.
 - An activation's worker opens two websockets to the EDA controller (the
-  workload, then the event stream) and ansible-rulebook 1.3.2 gives up on
-  any handshake status but 403: a 502 from the gateway, which the busy
-  EDA websocket service produces when its accept takes longer than
-  daphne's five-second connect timeout, ends the start at once, and
-  past the restart policy's limit the activation stays failed. Restart
-  it (or disable and enable it) until it reports running, one activation
-  at a time, with the platform otherwise quiet.
-- A reboot of the platform host brings the platform back but not every
-  activation. The activation worker, once up again, restarts the
-  activations the shutdown ended and those starts succeed as soon as the
-  websocket service is ready; an activation that had already reached its
-  restart policy's limit is only marked failed ("exited with code 143 ...
-  has reached the maximum number of restarts") and stays so until it is
-  started: `tools/activation_restart.py` starts the FlashBlade ones that
-  stay down, one at a time, once the EDA API answers again.
-- The limit is five failed starts (`ACTIVATION_MAX_RESTARTS_ON_FAILURE`),
-  counted in a field the API does not show; `restart_count` is another
-  number. The EDA server (1.3) raises the count on every failed start,
-  the end of a container with its host included, and clears it only when
-  a disabled activation is enabled: not when a start succeeds and not on
-  the restart endpoint. A reboot of a host with twenty-five activations
-  cost each of them one to three: the worker starts them all in the same
-  second, the websocket service cannot accept that many handshakes inside
-  daphne's five-second connect timeout, and thirteen of fifteen failed
-  their first start, three of them the second as well. Each failed try
-  still ran its rulebook long enough to act on what was open at start,
-  so the notifications of open alerts arrived two and three times. Two
-  such boots would have put an activation past the limit. Disable and
-  enable is therefore how the tool starts an activation, and its
-  `--reset` does that for all of them after a boot. With daphne started
-  with `--websocket_connect_timeout 60` the same boot brought all
-  twenty-five back on their first start, the start-up notifications
-  arrived once, and the boot cost each activation one.
+  workload, then the event stream), and ansible-rulebook 1.3.2 gives up
+  on any handshake status but 403. The gateway answers 502 when the EDA
+  websocket service takes longer to accept than daphne's connect timeout
+  (five seconds by default), and that ends the start at once. A start has
+  the best chance one activation at a time, with the platform otherwise
+  quiet.
+- The EDA server (1.3) stops retrying an activation after five failed
+  starts (`ACTIVATION_MAX_RESTARTS_ON_FAILURE`) and leaves it failed. It
+  keeps the count in a field the API does not show (`restart_count` is a
+  different number) and raises it on every failed start, including a
+  container that ends with its host. Only enabling a disabled activation
+  clears the count; a start that succeeds and the restart endpoint do
+  not. `tools/activation_restart.py` therefore starts an activation by
+  disabling and enabling it, and its `--reset` does that for every
+  enabled activation, one at a time.
+- A reboot of the platform host brings the platform back, and the
+  activation worker starts again the activations the shutdown ended. The
+  boot costs each activation one failed start. An activation the worker
+  has given up on is marked failed ("exited with code 143 ... has reached
+  the maximum number of restarts") and stays so;
+  `tools/activation_restart.py` starts the FlashBlade ones that stay
+  down, one at a time, once the EDA API answers.
+- After a boot the worker starts every activation in the same second.
+  With daphne's default timeout the websocket service cannot accept
+  twenty-five handshakes in time: thirteen of fifteen FlashBlade
+  activations failed their first start and three the second as well, so
+  the boot cost each activation one to three failed starts and two such
+  boots can put one past the limit. A failed try still runs its rulebook
+  long enough to act on what is open at start, so the notifications of
+  open alerts arrive two or three times. With daphne started with
+  `--websocket_connect_timeout 60` all twenty-five run on their first
+  start, the notifications arrive once, and the boot costs each
+  activation the one failed start.
 - A unit that tends the activations after a boot must leave the worker's
-  own retries alone: between two tries an activation reads `failed` for
-  some seconds, and one started from outside at that moment loses the
-  try under way and starts once more.
+  own retries alone. Between two tries an activation reads `failed` for
+  some seconds, and one started from outside at that moment loses the try
+  under way and starts once more. The tool waits two minutes on a failed
+  activation before it starts it.
 - The EDA controller runs at most `MAX_RUNNING_ACTIVATIONS` activations
   at a time (12 by default; the installer variable
   `eda_max_running_activations` sets it). One past the cap sits in
@@ -938,44 +925,47 @@ seed, the two images and the activations are written around;
   activations keep running and the controller still answers. On the lab
   the memory went to another process on the shared host (the
   orchestrator's background worker at some 10 GB resident), not to a
-  job, although a job hour makes it worse. A scheduled check that reads
-  the EDA API runs away from the job hours, with a retry budget of
-  minutes, and a host that swaps needs the memory back before any EDA
-  read is trusted.
+  job, although a job hour makes it worse. Schedule a check that reads
+  the EDA API outside the job hours and give it a retry budget of
+  minutes; a host that swaps needs the memory back before any EDA read is
+  trusted.
 - Reading an activation's detail is not free: the serializer walks its
   instances, and an activation that has restarted thirty times answers
-  slowly. A script that polls details every few seconds across a dozen
+  slowly. A script that polled details every few seconds across a dozen
   activations kept both gunicorn workers of the EDA API at full CPU and
   pushed the listing past its timeout; polling once a minute did not.
 - `ansible.eda.rulebook_activation` (2.13) creates an activation enabled
-  unless `state` is `disabled`; its `enabled` parameter does not decide it.
-  An activation created enabled starts at once: fifteen created that way
-  ran for a quarter to half a minute before the seed disabled them, long
-  enough to start four jobs. The seed therefore creates with
-  `state: disabled`.
-- `ansible.eda.rulebook_activation` cannot modify an activation; the
-  enabled flag is the one thing a seed can still set, so the seed enforces
-  it on every run and a site keeps it true once the activations run. An
-  activation keeps the rulebook and the extra vars it was created with,
-  and a project is synced when it is created, not on later seed runs: a
-  changed playbook reaches a job template after a project sync, a changed
-  rule or a new vars key reaches an activation after it is recreated
-  (`tools/activation_audit.py --recreate`). After an activation is deleted
-  the EDA controller keeps its name for a while after the id has left the
-  list, and a create with the same name inside that window answers 400
-  "activation with this name already exists"; the gateway also answers an
-  occasional 5xx to a create or a delete the controller has in fact
-  carried out, so the tool looks the name up after every failed create,
-  judges a delete by the id leaving the list and retries the list itself.
-  The controller hands `extra_var` back re-serialised with sorted keys and
-  without the credential-injected vars, so the tool compares parsed vars,
-  never the text.
+  unless `state` is `disabled`; its `enabled` parameter does not decide
+  it. An activation created enabled starts at once: fifteen created that
+  way ran for a quarter to half a minute before the seed disabled them,
+  long enough to start four jobs. The seed therefore creates with `state:
+  disabled`.
+- `ansible.eda.rulebook_activation` cannot modify an activation. The
+  enabled flag is the one thing a seed can still set, so the seed
+  enforces it on every run and a site keeps it true once the activations
+  run. An activation keeps the rulebook and the extra vars it was created
+  with, and a project is synced when it is created, not on later seed
+  runs. A changed playbook therefore reaches a job template after a
+  project sync, and a changed rule or a new vars key reaches an
+  activation after it is recreated (`tools/activation_audit.py
+  --recreate`).
+- After an activation is deleted the EDA controller keeps its name for a
+  while after the id has left the list, and a create with the same name
+  inside that window answers 400 "activation with this name already
+  exists". The gateway also answers an occasional 5xx to a create or a
+  delete the controller has in fact carried out. The tool therefore
+  looks the name up after every failed create, judges a delete by the id
+  leaving the list and retries the list itself. The controller hands
+  `extra_var` back re-serialised with sorted keys and without the
+  credential-injected vars, so the tool compares parsed vars, never the
+  text.
 - The jobs' paths are the execution environment's: `aap_job_extra_vars`
   puts `alert_log`, `request_dir` and `baseline_dir` under `/tmp`, which
-  lives and dies with the job's container, so on the platform the job
-  output, the Slack post and the orchestrator's execution record are the
-  record, and a request file written by one job is not seen by the next
-  (the reclaim rebuilds its request from the artifacts for that reason).
+  lives and dies with the job's container. On the platform the job
+  output, the Slack post and the orchestrator's execution record are
+  therefore the record, and a request file written by one job is not seen
+  by the next; the reclaim rebuilds its request from the artifacts for
+  that reason.
 - A rootless container's non-root user cannot read a 600-mode file
   bind-mounted from the host (the host user maps to the container's root,
   not to the image's user); a podman secret is mounted readable under
@@ -1000,8 +990,9 @@ seed, the two images and the activations are written around;
   missing.
 - Before ansible-core 2.19 a `set_fact` value that renders to text
   starting with `[` or `{` is evaluated as a literal, and the stored fact
-  is templated again on its next use. Every text fact the playbooks build from
-  event text ends in `| string` as its last filter, and a value that is deliberately a number, a boolean, a list or a dict keeps its type, and no
+  is templated again on its next use. Every text fact the playbooks build
+  from event text ends in `| string` as its last filter; a value that is
+  deliberately a number, a boolean, a list or a dict keeps its type. No
   filter removes characters from such text: a carriage return in a detail
   becomes a space.
 
@@ -1013,8 +1004,8 @@ seed, the two images and the activations are written around;
   the QoS cap is a policy named `eda-cap-<fs>` (read back as
   `eda_capped`), the tarpit is the one policy `eda-tarpit` (read back as
   `eda_tarpit`), a quarantined client is its `ro` export rule or legacy
-  entry, a handled alert is `flagged`, the approval request is a
-  file under `request_dir`, the maintenance window is itself the state.
+  entry, a handled alert is `flagged`, the approval request is a file
+  under `request_dir`, the maintenance window is itself the state.
 - Two more kinds of object live in the state bucket, both written with
   the state key through `tasks/s3_object.yml`: the showback ledger
   `<showback_prefix><yyyy-mm-dd>/<array>.json` (skipped when it exists,
@@ -1025,10 +1016,10 @@ seed, the two images and the activations are written around;
   windows, the time) is a file `<cursor_dir>/<array>.json` written
   atomically and, when the state key is configured, an object
   `cursors/object_audit/<array>.json` in `eda-state` (best effort, a
-  warning on failure); a request also written as
-  `<log_bucket>/requests/<id>.json` is answered by
-  `approvals/<id>.json` and closed by `receipts/<id>.json`, and a disabled
-  key reads back as `enabled false`.
+  warning on failure). A request also written as
+  `<log_bucket>/requests/<id>.json` is answered by `approvals/<id>.json`
+  and closed by `receipts/<id>.json`, and a disabled key reads back as
+  `enabled false`.
 
 ## What the lab cannot show
 
@@ -1046,9 +1037,7 @@ seed, the two images and the activations are written around;
 - The OTLP path beyond one receiver: a Prometheus 3.16 receiver as plain
   processes on the client VM, its Alertmanager reaching the rulebook host
   over an ssh reverse tunnel; a TLS receiver (`otlp-http-protobuf` with a
-  CA certificate group), a Datadog or Dynatrace target and a success body
-  from `GET /telemetry-targets/test` (400 even while pushes land) are not
-  seen.
+  CA certificate group) and a Datadog or Dynatrace target are not seen.
 - Object-audit latency below one rotation: 5 minutes is the floor the
   array accepts for `log_rotate`, and a disabled key is seen by its next
   request, not by the one that tripped the canary.

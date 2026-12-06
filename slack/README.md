@@ -13,23 +13,29 @@ decision.
 
 A card follows its approval to the end. While the approval waits, the bot
 reminds the channel in the card's thread at half and at ninety percent of
-the decision window (the second reminder mentions the approvers, or
-`SLACK_ESCALATE`, and is shown in the channel). When the approval leaves
-the queue the bot reads how it ended and rewrites the card: approved or
-rejected and by whom, whether from here or in a UI; cancelled; or expired.
-An expired orchestrator approval fails its execution with nothing done and
-nobody told (orchestrator/README.md), so the bot also posts a critical
-message in the channel, with the mentions, and launches the controller's
-notify template for a critical record in the alert log, the way every
-other critical finding is recorded; a timed-out controller approval sends
-its workflow down the failure edge, whose own notify node is the record,
-so it gets the channel message only. A read of the final status that fails
-is retried on the next polls, and an approval still unreadable once its
-window has passed is treated as expired rather than forgotten; one the
-system still reports pending (left out of a list page) keeps its card. The
-posted cards are kept in `STATE_DIR`, so a restart edits the cards it
-posted instead of posting them again and still closes them when their
-approvals end.
+the decision window; the second reminder mentions the approvers (or
+`SLACK_ESCALATE`) and is also shown in the channel. When the approval
+leaves the queue the bot reads how it ended and rewrites the card:
+approved or rejected and by whom, whether from Slack or in a UI;
+cancelled; or expired.
+
+What an expiry adds depends on the system:
+
+- An expired orchestrator approval fails its execution with nothing done
+  and nobody told (orchestrator/README.md). The bot therefore posts a
+  critical message in the channel, with the mentions, and launches the
+  controller's notify template, which writes a critical record to the
+  alert log like every other critical finding.
+- A timed-out controller approval sends its workflow down the failure
+  edge, whose own notify node is the record, so it gets the channel
+  message only.
+
+A read of the final status that fails is retried on the next polls. An
+approval still unreadable once its window has passed is treated as expired
+rather than forgotten; one the system still reports pending (left out of a
+list page) keeps its card. With `STATE_DIR` set, a restart edits the cards
+it posted instead of posting them again, and still closes them when their
+approvals end ("Run").
 
 ## The Slack app
 
@@ -47,36 +53,37 @@ One app in the workspace, created at api.slack.com/apps:
 
 Socket Mode hands each interaction to one of the app's open connections,
 whichever it picks, so two bots connected under the same app each receive
-only some of the clicks, and a card's buttons answer only the bot that
-posted them (the action ids carry this repository's prefix,
-`flashblade_eda_`; a bot of the other repository ignores them). Run one
-bot per Slack app. A site that runs the flasharray-eda sibling beside this
-repository runs ONE bot, from either repository, pointed at both systems:
-the orchestrator and the platform carry both projects' approvals, so one
-`AO_URL` and one `AAP_HOST` reach them all, and two bots would post a card
-for every approval of both projects. That one instance serves both
-projects and keeps their cards apart: `SLACK_ROUTES` posts an approval
-whose workflow name or title starts with a prefix to that project's
-channel instead of `SLACK_CHANNEL`, its reminders and expiry message
-follow the card, and `NOTIFY_ROUTES` names the notify template that writes
-that project's expiry record. Run from this repository for both projects:
+only some of the clicks. A card's buttons answer only the bot that posted
+them: the action ids carry this repository's prefix, `flashblade_eda_`,
+and a bot of the other repository ignores them. Run one bot per Slack app.
+
+A site that runs the flasharray-eda sibling beside this repository runs
+one bot, from either repository, pointed at both systems. The orchestrator
+and the platform carry both projects' approvals, so one `AO_URL` and one
+`AAP_HOST` reach them all, and two bots would each post a card for every
+approval of both projects. The one instance keeps the projects' cards
+apart: `SLACK_ROUTES` posts an approval whose workflow name or title
+starts with a prefix to that project's channel instead of `SLACK_CHANNEL`
+(its reminders and expiry message follow the card), and `NOTIFY_ROUTES`
+names the notify template that writes that project's expiry record. Run
+from this repository for both projects:
 
     SLACK_CHANNEL='#flashblade-eda' \
-    SLACK_ROUTES='FlashArray=#flasharray-eda-test' \
+    SLACK_ROUTES='FlashArray=#flasharray-eda' \
     NOTIFY_ROUTES='FlashArray=FlashArray - notify' \
     python slack/approval_bot.py
 
-On a site that already runs the FlashArray bot, that instance is the one
-to run, pointed at both systems with the routes the other way round
-(`FlashBlade=<this project's channel>` and `FlashBlade=FlashBlade -
-notify`), and this copy stays off. Whichever runs, its identities need the
-rights on both sides: its orchestrator user in a group both projects'
-definitions name as approvers (`admins` and `approvers` in the definitions
-shipped here), and its controller token the Approve role on both
-organizations' workflows and execute on both notify templates, which for
-this organization means the Approve role on its controller workflow and
-execute on `FlashBlade - notify`. A second Slack app, with its own tokens
-and bot instance, is the other way to keep the projects apart.
+On a site that already runs the FlashArray bot, keep that instance, give
+it the routes the other way round (`FlashBlade=<this project's channel>`
+and `FlashBlade=FlashBlade - notify`), and leave this copy off. Whichever
+runs, its identities need rights on both sides: its orchestrator user in a
+group both projects' definitions name as approvers (`admins` and
+`approvers` in the definitions shipped here), and its controller token the
+Approve role on both organizations' workflows and execute on both notify
+templates. For this organization that is the Approve role on its
+controller workflow and execute on `FlashBlade - notify`. A second Slack
+app, with its own tokens and bot instance, is the other way to keep the
+projects apart.
 
 ## Identities
 
@@ -95,6 +102,8 @@ and bot instance, is the other way to keep the projects apart.
   platform's activity stream records the token's user, the bot's log
   records the Slack user.
 
+The bot needs nothing wider than these two identities.
+
 Who may click: `SLACK_APPROVERS`, a comma-separated list of Slack user
 ids. Empty means anyone in the channel, which is a lab setting; set it
 anywhere that matters. A refused click gets an ephemeral reply and nothing
@@ -111,11 +120,11 @@ Standalone:
     python slack/approval_bot.py
 
 As a container beside the other listeners, with the two passwords handed
-over as podman secrets rather than carried in the environment (every
-`*_FILE` variable reads its value from a file; a secret is mounted
-readable under `/run/secrets/<name>`, where a 600-mode file bind-mounted
-from the host would be unreadable to the image's non-root user under
-rootless uid mapping):
+over as podman secrets rather than carried in the environment. Every
+`*_FILE` variable reads its value from a file, and a secret is mounted
+readable under `/run/secrets/<name>`; a 600-mode file bind-mounted from
+the host would be unreadable to the image's non-root user under rootless
+uid mapping:
 
     podman secret create ao-admin /path/to/ao-admin-password
     podman secret create aap-token /path/to/aap-token
@@ -131,33 +140,33 @@ rootless uid mapping):
       sh -c 'pip install -q slack_sdk && python /app/approval_bot.py'
 
 `POLL_SECONDS` (default 30) is how often the two approval queues are read.
-A card is posted once per approval. The cards the bot posted are written
-to `cards.json` under `STATE_DIR` (`--state-dir` on the command line)
-after every change, so a restart picks them up (the `U` on the volume
-makes the directory writable by the image's non-root user under rootless
-podman, after which the host user reads it with `podman unshare cat`;
-without it every write fails and the bot says so once and runs on in
-memory): an approval still pending keeps its card, one that ended while
-the bot was down gets its card rewritten with the outcome on the first
-poll. Without a state directory the record lives in memory and a restart
-posts a fresh card for every approval still pending, while the earlier
-card keeps its buttons (a click on either decides the same approval). The
-decision window comes from the approval itself (`timeout_at` in the
-orchestrator, `approval_expiration` in the controller; a controller node
-with no timeout has no window and no reminders). Nothing secret is logged.
+A card is posted once per approval. The decision window comes from the
+approval itself (`timeout_at` in the orchestrator, `approval_expiration`
+in the controller); a controller node with no timeout has no window and no
+reminders. Nothing secret is logged.
 
-A click on Approve decides the approval in the system that holds it: the
-orchestrator records it under the bot's identity with the Slack user in
-the decision notes and the execution resumes; the controller records it
-as the bot's platform user and the workflow moves on to its next node. A
-second click on an approval already decided is refused by that system and
-reported back as an ephemeral message. The bot needs nothing wider than a
-user with the `project-user` role on the orchestrator project and a
-platform user with the Approve role on the workflows and execute on the
-notify template. `SLACK_CHANNEL` may be a name: Slack accepts it for the
-post and the bot keeps the channel id the post returns for the card's
-later updates; a routed channel the bot cannot post to (not yet invited)
-is logged and tried again on the next poll while the other cards go out.
+The cards the bot posted are written to `cards.json` under `STATE_DIR`
+(`--state-dir` on the command line) after every change, so a restart picks
+them up: an approval still pending keeps its card, and one that ended
+while the bot was down gets its card rewritten with the outcome on the
+first poll. The `U` on the volume makes the directory writable by the
+image's non-root user under rootless podman (the host user then reads it
+with `podman unshare cat`); without it every write fails, and the bot says
+so once and runs on in memory. Without a state directory the record lives
+in memory, and a restart posts a fresh card for every approval still
+pending while the earlier card keeps its buttons (a click on either
+decides the same approval).
+
+A click decides the approval in the system that holds it, recorded as
+"Identities" describes: the orchestrator resumes the execution, and the
+controller moves the workflow on to its next node. A second click on an
+approval already decided is refused by that system and reported back as
+an ephemeral message.
+
+`SLACK_CHANNEL` may be a name: Slack accepts it for the post, and the bot
+keeps the channel id the post returns for the card's later updates. A
+routed channel the bot cannot post to (not yet invited) is logged and
+tried again on the next poll while the other cards go out.
 
 ## Variables
 

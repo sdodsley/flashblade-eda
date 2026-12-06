@@ -29,32 +29,27 @@ collection content only. `build_ignore` also lists `aap/`,
 
 The event sources are `sdodsley.flashblade_eda.purefb_events`,
 `sdodsley.flashblade_eda.purefb_object_audit` and
-`sdodsley.flashblade_eda.purefb_syslog`, and every rulebook declares one of
-them under those names. ansible-rulebook resolves a FQCN source from
-`ANSIBLE_COLLECTIONS_PATH`, which is why the collection has to be
-installed before a rulebook starts; `run.sh` still passes `--source-dir`,
-which ansible-rulebook consults first for bare names and which is harmless
-for a FQCN. The dependencies are declared in `galaxy.yml`: `ansible.eda`
->= 2.13.0 (the stock webhook, tick and generic sources) and
-`everpure.flashblade` >= 1.29.0 (the modules the playbooks run).
-`requirements.yml` lists the same two for `ansible-galaxy collection
-install -r`.
+`sdodsley.flashblade_eda.purefb_syslog`, and the rulebooks that use them
+name them in full. ansible-rulebook resolves a FQCN source from
+`ANSIBLE_COLLECTIONS_PATH`, so the collection has to be installed before
+a rulebook starts. `run.sh` also passes `--source-dir`, which
+ansible-rulebook consults first for bare names and which is harmless for
+a FQCN. `galaxy.yml` declares the dependencies: `ansible.eda` >= 2.13.0
+(the stock webhook, tick and generic sources) and `everpure.flashblade`
+>= 1.29.0 (the modules the playbooks run). `requirements.yml` lists the
+same two for `ansible-galaxy collection install -r`.
 
-`plugins/modules/` is collection content too: the eleven modules the
-collection has no equivalent for yet (`purefb_log_target`,
-`purefb_audit_policy` and `purefb_bucket_audit_filter` for the
-object-audit configuration; `purefb_telemetry_target`,
-`purefb_telemetry_policy`, `purefb_maintenance`, `purefb_qos`,
-`purefb_fs_session`, `purefb_legal_hold`, `purefb_alert_flag` and
-`purefb_eradication`). A playbook names them `sdodsley.flashblade_eda.<module>`, with the same
-`fb_url`, `api_token` and `disable_warnings` options as the collection's
-own modules, because they import `get_system` and `purefb_argument_spec`
-from the `everpure.flashblade` module_utils; that collection has to be
-installed for them to run, which the `galaxy.yml` dependency already
-requires. They are written in the collection's style so that they can move
-upstream as they are; note that everything in `everpure.flashblade` is
-GPL-3.0-or-later, so upstreaming re-licenses them from this repository's
-Apache-2.0 to that licence.
+`plugins/modules/` holds the eleven modules of the table, which
+`everpure.flashblade` has no equivalent for yet; the first three configure
+the object audit. A playbook names them
+`sdodsley.flashblade_eda.<module>`. They take the same `fb_url`,
+`api_token` and `disable_warnings` options as the `everpure.flashblade`
+modules, because they import `get_system` and `purefb_argument_spec` from
+that collection's module_utils. It has to be installed for them to run,
+which the `galaxy.yml` dependency already requires. They are written in
+that collection's style so that they can move upstream as they are.
+Everything in `everpure.flashblade` is GPL-3.0-or-later, so upstreaming
+re-licenses them from this repository's Apache-2.0 to that licence.
 
 ## Build and install
 
@@ -77,12 +72,13 @@ holds an installed copy does not package it twice.
 
 `decision-environment/Containerfile` and
 `decision-environment/execution-environment.yml` (ansible-builder v3) build
-the same image on `quay.io/ansible/ansible-rulebook:v1.3.2`;
-`aap/decision-environment.yml` builds the same content on the supported
-`de-supported-rhel9` base for Ansible Automation Platform, and
-`aap/Containerfile.ee` with `aap/execution-environment.yml` build the
-execution environment the job templates run in on `ee-supported-rhel9`.
-`make de` runs the Containerfile build. Each image contains:
+the same decision environment on
+`quay.io/ansible/ansible-rulebook:v1.3.2`; `make de` runs the
+Containerfile build. `aap/decision-environment.yml` builds the same
+content on the supported `de-supported-rhel9` base for Ansible Automation
+Platform. `aap/Containerfile.ee` and `aap/execution-environment.yml`
+build, on `ee-supported-rhel9`, the execution environment the job
+templates run in. Each image contains:
 
 - py-pure-client, boto3 and requests (`decision-environment/requirements.txt`,
   or the inline Python list of the ansible-builder definitions);
@@ -90,16 +86,16 @@ execution environment the job templates run in on `ee-supported-rhel9`.
   image build time and installed under `/usr/share/ansible/collections`
   together with `everpure.flashblade` and, where the base image does not
   already carry it, `ansible.eda`. `plugins/` is part of the copied
-  content: the playbooks call the collection's own `purefb_*` modules, and
-  a project checkout is not a collections path, so the modules have to be
-  in the execution environment as well as the event sources in the
-  decision environment. The Containerfiles copy the collection content in,
-  run `ansible-galaxy collection build` and install the tarball; the
-  ansible-builder definitions copy the content into the build context with
-  `additional_build_files` and install it through a galaxy requirement of
-  type `dir`, which ansible-galaxy builds on the fly in the galaxy stage
-  (the form ansible-builder v3 supports for content that is not on a Galaxy
-  server; a `dir` requirement honours `build_ignore`);
+  content: the playbooks call the collection's own `purefb_*` modules and
+  a project checkout is not a collections path, so the execution
+  environment needs the modules as the decision environment needs the
+  event sources. The Containerfiles copy the collection content in, run
+  `ansible-galaxy collection build` and install the tarball. The
+  ansible-builder definitions copy the content into the build context
+  with `additional_build_files` and install it through a galaxy
+  requirement of type `dir`, which ansible-galaxy builds in the galaxy
+  stage. That is the form ansible-builder v3 supports for content that is
+  not on a Galaxy server, and a `dir` requirement honours `build_ignore`;
 - in the two decision environments, the rulebooks and playbooks as plain
   files under `/opt/flashblade-eda`, the working directory, so that a
   standalone `podman run` names a rulebook by path and
@@ -109,35 +105,44 @@ execution environment the job templates run in on `ee-supported-rhel9`.
   the default `alert_log` and `request_dir` and a place for the
   object-audit source's cursor files, writable by the runtime user.
 
-The upstream base image ships `ansible.eda` under `/app/.ansible/collections`
-and `ansible-galaxy collection install` leaves a dependency that is already
-installed there alone, so `ANSIBLE_COLLECTIONS_PATH` in those two images is
+The upstream base image ships `ansible.eda` under
+`/app/.ansible/collections`, and `ansible-galaxy collection install`
+skips a dependency that is already installed there. In the two images
+built on that base `ANSIBLE_COLLECTIONS_PATH` is therefore
 `/usr/share/ansible/collections:/app/.ansible/collections`; with the first
-directory alone ansible-rulebook cannot find `ansible.eda.alertmanager` and
-the other stock sources. The supported bases already keep `ansible.eda`
-under `/usr/share/ansible/collections`, so the `aap/` definitions need no
+directory alone ansible-rulebook cannot find `ansible.eda.alertmanager`
+and the other stock sources. The supported bases keep `ansible.eda` under
+`/usr/share/ansible/collections`, so the `aap/` definitions need no
 override.
 
-Three things about ansible-builder 3 that the definitions are written
-around: `additional_build_files` copies a directory's *contents* into
-`_build/<dest>`, so each collection directory names its own `dest`
-(`flashblade_eda/extensions`, `flashblade_eda/playbooks`,
-`flashblade_eda/plugins`, `flashblade_eda/meta`) or they merge into one;
-the base image's `/usr/bin/python3` is 3.9 while ansible-rulebook and the
-`PYTHONPATH` it sets are 3.12, so `python_interpreter` pins
-`/usr/bin/python3.12` for the build stages; and `ansible.eda`'s
-requirements name `systemd-python`, which has no wheel and needs Python
-headers, systemd headers and a compiler the supported images lack, so the
-`aap/` definitions exclude it (`dependencies.exclude.python`; nothing in
-this project reads the journal). On a rootless host with native overlay,
-buildah can fail every multi-stage `COPY --from` with "copier: stat ... no
-such file or directory" although the stage image holds the path; a
-separate image store with the `vfs` driver (`podman --root <dir>
---storage-driver vfs`, put first on the PATH as `podman` for the build)
-builds the image. A container from a builder image names its rulebook,
-inventory and vars by absolute path or sets `-w /opt/flashblade-eda`: the
-final stage keeps that working directory, but a relative path is the first
-thing to check when a run says a file does not exist.
+The definitions are written around three properties of ansible-builder 3:
+
+- `additional_build_files` copies a directory's *contents* into
+  `_build/<dest>`, so each collection directory names its own `dest`
+  (`flashblade_eda/extensions`, `flashblade_eda/playbooks`,
+  `flashblade_eda/plugins`, `flashblade_eda/meta`); otherwise they merge
+  into one.
+- The base image's `/usr/bin/python3` is 3.9 while ansible-rulebook and
+  the `PYTHONPATH` it sets are 3.12, so `python_interpreter` pins
+  `/usr/bin/python3.12` for the build stages.
+- `ansible.eda`'s requirements name `systemd-python`, which has no wheel
+  and needs Python headers, systemd headers and a compiler the supported
+  images lack, so the `aap/` definitions exclude it
+  (`dependencies.exclude.python`; nothing in this project reads the
+  journal).
+
+Two more things about building and running:
+
+- On a rootless host with native overlay, buildah can fail every
+  multi-stage `COPY --from` with "copier: stat ... no such file or
+  directory" although the stage image holds the path. A separate image
+  store with the `vfs` driver (`podman --root <dir> --storage-driver
+  vfs`, put first on the PATH as `podman` for the build) builds the
+  image.
+- A container from a builder image names its rulebook, inventory and vars
+  by absolute path or sets `-w /opt/flashblade-eda`. The final stage keeps
+  that working directory, but a relative path is the first thing to check
+  when a run says a file does not exist.
 
 Because the sources and modules resolve from the installed collection, one
 image serves two uses: a standalone `podman run ... ansible-rulebook
@@ -151,31 +156,33 @@ workers use, not the host user's ([aap/README.md](../aap/README.md),
 
 ## Version floors
 
-The plugin negotiates the REST version the array serves (2.21 on
-Purity//FB 4.6.4, 2.30 on 4.8.8) and must not call methods the negotiated
-client lacks: `get_telemetry_*` exist in the SDK from FB_2_29, while a
-4.6.4 array serves `/telemetry-targets` on 2.21 and a 4.8.8 array from
-2.29 only, so the REST callers (the two telemetry modules, the telemetry
-playbooks and `tools/telemetry_rules.py`) ask for the newest version the
-array serves; `get_software_installations` and `get_workloads` arrive
-later still. Where a playbook needs an endpoint the
-collection has no module for, `playbooks/tasks/fb_rest.yml` calls it with
-`ansible.builtin.uri` at the newest REST version the array serves
-(`GET /api/api_version`, read once per array and play) at or above the
-endpoint's floor (`fb_rest_min_version`: 2.16 maintenance windows, 2.17
-QoS, 2.20 object audit, 2.21 telemetry) and the site's (`fb_api_version`,
-default 2.16); an array that serves nothing new enough gets status 0 and
-the reason instead of a request, and a pinned `fb_rest_api_version` must
-be served. The modules that speak REST themselves (`purefb_alert_flag`,
-`purefb_qos`, `purefb_telemetry_target`, `purefb_telemetry_policy`)
-negotiate the same way when `api_version` is not given. On the lab every
-endpoint the playbooks read answers the same fields at its floor and at
-2.30.
+The `purefb_events` source negotiates the REST version the array serves
+(2.21 on Purity//FB 4.6.4, 2.30 on 4.8.8) and must not call methods the
+negotiated client lacks. `get_telemetry_*` exist in the SDK from FB_2_29,
+while a 4.6.4 array serves `/telemetry-targets` on 2.21 and a 4.8.8 array
+from 2.29 only, so the REST callers (the two telemetry modules, the
+telemetry playbooks and `tools/telemetry_rules.py`) ask for the newest
+version the array serves. `get_software_installations` and
+`get_workloads` arrive later still.
+
+Where a playbook needs an endpoint no module covers,
+`playbooks/tasks/fb_rest.yml` calls it with `ansible.builtin.uri`. It uses
+the newest REST version the array serves (`GET /api/api_version`, read
+once per array and play), which must be at or above the endpoint's floor
+(`fb_rest_min_version`: 2.16 maintenance windows, 2.17 QoS, 2.20 object
+audit, 2.21 telemetry) and the site's (`fb_api_version`, default 2.16).
+An array that serves nothing new enough gets status 0 and the reason
+instead of a request, and a pinned `fb_rest_api_version` must be a
+version the array serves. The modules that speak REST themselves
+(`purefb_alert_flag`, `purefb_qos`, `purefb_telemetry_target`,
+`purefb_telemetry_policy`) negotiate the same way when `api_version` is
+not given. On the lab every endpoint the playbooks read answers the same
+fields at its floor and at 2.30.
 
 ## Moving the content into everpure.flashblade
 
-The content is already in collection layout, so the move is a rename plus
-the collection's own review steps:
+The content is in collection layout, so the move is a rename plus the
+review steps of `everpure.flashblade`, "the collection" in this list:
 
 1. **Source names.** `sdodsley.flashblade_eda.purefb_events`,
    `sdodsley.flashblade_eda.purefb_object_audit` and
@@ -221,4 +228,4 @@ the collection's own review steps:
    `extensions/eda/rulebooks`, unit tests, and a published decision
    environment definition. Confirm the list against the partner guide
    before submitting. Automation Hub judges the built artifact, so check
-   that `build_ignore` keeps `extensions/`.
+   that `build_ignore` does not exclude `extensions/`.
