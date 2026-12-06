@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 (2026-12-06)
+
+A post-boot unit that does not wear the activations out. The EDA server
+stops retrying an activation after five failed starts and clears that
+count only when a disabled activation is enabled; a host reboot adds to
+it every time.
 
 - `tools/activation_restart.py` starts an activation by disabling and
   enabling it, which clears the platform's count of failed starts; the
