@@ -54,7 +54,8 @@ check: lint lint-ao test syntax
 
 # container image for standalone ansible-rulebook runs and EDA controller
 # activations (decision-environment/Containerfile); builds and installs
-# the collection; not built in CI
+# the collection; CI builds and publishes the same image
+# (.github/workflows/de-image.yml)
 .PHONY: de
 de:
 	podman build -t flashblade-eda-de -f decision-environment/Containerfile .

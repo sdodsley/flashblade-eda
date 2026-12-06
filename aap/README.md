@@ -227,6 +227,13 @@ array name.
 
 ## Images on a containerized platform
 
+The published decision environment image is `flashblade-eda-de` under
+`ghcr.io/sdodsley` ([docs/PACKAGING.md](../docs/PACKAGING.md), "Published
+image"). With `aap_eda_de_registry: ghcr.io/sdodsley` the seed names it and
+the platform pulls it with the `missing` policy, so nothing is loaded by
+hand. The execution environment is not published, and an image built on
+the platform host needs the rest of this section.
+
 On a containerized Ansible Automation Platform an image in the host user's
 command-line store is not in the stores the platform uses. The
 controller's task container keeps its own image store. The Event-Driven

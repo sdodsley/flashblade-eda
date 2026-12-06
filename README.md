@@ -521,7 +521,9 @@ may approve.
 
 `decision-environment/` holds a Containerfile and an ansible-builder
 definition, both on `quay.io/ansible/ansible-rulebook:v1.3.2`, that produce
-the same image. `make de` builds it; CI does not. The image holds:
+the same image. `make de` builds it, and CI builds it, smoke-runs it and
+publishes it as `ghcr.io/sdodsley/flashblade-eda-de`
+([docs/PACKAGING.md](docs/PACKAGING.md), "Published image"). The image holds:
 
 - the collection `sdodsley.flashblade_eda`, built from the checkout at image
   build time, with `everpure.flashblade` and `ansible.eda`;
@@ -734,6 +736,9 @@ The unit tests stub `boto3` when it is not installed. They cover:
   placeholder detection and the recreate path, against a fake controller.
 - **`test_activation_restart.py`:** which activations the post-boot tool waits
   for, starts and leaves alone, against a fake EDA API.
+- **`test_de_image_workflow.py`:** the workflow that builds and publishes the
+  decision environment image: its triggers, token permissions, image name,
+  smoke run and tags.
 - **`test_orchestrator_bridge.py`:** `orchestrator_post.yml` against
   `tests/mock_orchestrator.py` (skipped without `ansible-playbook`).
 - **`test_ao_lint.py`:** every linter rule with a fixture under

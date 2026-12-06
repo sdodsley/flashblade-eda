@@ -191,6 +191,9 @@ aap_eda_de_name: FlashBlade EDA DE
 # from or loaded into the store the activation workers use; no registry is
 # baked in here. The platform rulebooks name their sources by FQCN, so the
 # image must carry the sdodsley.flashblade_eda collection.
+# The published image is flashblade-eda-de under ghcr.io/sdodsley
+# (docs/PACKAGING.md, "Published image"); name that registry here to pull it
+# with the `missing` policy instead of loading an image by hand.
 aap_eda_de_registry: ""
 aap_eda_de_image: "{{ (aap_eda_de_registry ~ '/') if aap_eda_de_registry else '' }}flashblade-eda-de:latest"
 # `missing` pulls the image when the workers' store lacks it; `never` for an

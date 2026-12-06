@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `.github/workflows/de-image.yml` builds the decision environment on every
+  pull request and checks that `ansible-rulebook` starts and the collections
+  resolve inside it. It publishes the image as
+  `ghcr.io/sdodsley/flashblade-eda-de` tagged with the commit sha, `latest`
+  from `main` and the release tag; `aap_eda_de_registry: ghcr.io/sdodsley`
+  makes a site pull it instead of loading an image by hand.
+
 ## 0.2.3 (2026-12-06)
 
 A post-boot unit that does not wear the activations out. The EDA server
