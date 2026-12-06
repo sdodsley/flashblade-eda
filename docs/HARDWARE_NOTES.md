@@ -907,7 +907,10 @@ seed, the two images and the activations are written around;
   so the notifications of open alerts arrived two and three times. Two
   such boots would have put an activation past the limit. Disable and
   enable is therefore how the tool starts an activation, and its
-  `--reset` does that for all of them after a boot.
+  `--reset` does that for all of them after a boot. With daphne started
+  with `--websocket_connect_timeout 60` the same boot brought all
+  twenty-five back on their first start, the start-up notifications
+  arrived once, and the boot cost each activation one.
 - A unit that tends the activations after a boot must leave the worker's
   own retries alone: between two tries an activation reads `failed` for
   some seconds, and one started from outside at that moment loses the
