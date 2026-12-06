@@ -891,8 +891,27 @@ seed, the two images and the activations are written around;
   websocket service is ready; an activation that had already reached its
   restart policy's limit is only marked failed ("exited with code 143 ...
   has reached the maximum number of restarts") and stays so until it is
-  restarted: `tools/activation_restart.py` restarts the FlashBlade ones that
-  are not running, one at a time, once the EDA API answers again.
+  started: `tools/activation_restart.py` starts the FlashBlade ones that
+  stay down, one at a time, once the EDA API answers again.
+- The limit is five failed starts (`ACTIVATION_MAX_RESTARTS_ON_FAILURE`),
+  counted in a field the API does not show; `restart_count` is another
+  number. The EDA server (1.3) raises the count on every failed start,
+  the end of a container with its host included, and clears it only when
+  a disabled activation is enabled: not when a start succeeds and not on
+  the restart endpoint. A reboot of a host with twenty-five activations
+  cost each of them one to three: the worker starts them all in the same
+  second, the websocket service cannot accept that many handshakes inside
+  daphne's five-second connect timeout, and thirteen of fifteen failed
+  their first start, three of them the second as well. Each failed try
+  still ran its rulebook long enough to act on what was open at start,
+  so the notifications of open alerts arrived two and three times. Two
+  such boots would have put an activation past the limit. Disable and
+  enable is therefore how the tool starts an activation, and its
+  `--reset` does that for all of them after a boot.
+- A unit that tends the activations after a boot must leave the worker's
+  own retries alone: between two tries an activation reads `failed` for
+  some seconds, and one started from outside at that moment loses the
+  try under way and starts once more.
 - The EDA controller runs at most `MAX_RUNNING_ACTIVATIONS` activations
   at a time (12 by default; the installer variable
   `eda_max_running_activations` sets it). One past the cap sits in

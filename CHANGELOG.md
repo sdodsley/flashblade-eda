@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `tools/activation_restart.py` starts an activation by disabling and
+  enabling it, which clears the platform's count of failed starts; the
+  restart endpoint it used before does not. It leaves an activation the
+  worker is still retrying alone instead of starting it in between, and
+  `--reset` disables and enables every enabled activation, one at a
+  time, to clear the count after a reboot.
+
 ## 0.2.2 (2026-12-05)
 
 A seed that never starts what it creates. `aap/seed.yml` creates every

@@ -492,16 +492,32 @@ site file.
 
 ## After a host reboot
 
-The platform's own units bring it back, and the activation worker restarts
-the activations the shutdown ended, but one that had already reached its
-restart policy's limit is marked failed and left there.
+The platform's own units bring it back, and the activation worker starts
+again the activations the shutdown ended, trying each a few times; one it
+has given up on is marked failed and left there.
 `tools/activation_restart.py` finishes the job: it waits for the EDA API
 (`--wait-minutes`, 15 by default), reads the activation of every platform
 rulebook by its full name, leaves the disabled and the running ones alone,
-waits for one that is starting, and restarts each other one through its
-restart endpoint, one at a time, up to three times (an early start can
-meet the websocket service before it is ready); the exit status is 1 when
-one does not run. It takes the gateway, the token and the TLS setting from
+and waits for one the platform is still bringing up: a start under way,
+and a failed one for the two minutes in which the worker may still retry
+it (starting it in between would end the worker's try and make the
+activation act on its start once more). Only an activation that stays down
+is started by the tool, one at a time, up to three times; the exit status
+is 1 when one does not run.
+
+The tool starts an activation by disabling and enabling it, not through
+the restart endpoint. The EDA server stops retrying an activation after
+five failed starts, and nothing clears the count it keeps for that but
+enabling a disabled activation: a start that succeeds does not, the
+restart endpoint does not, and a host reboot adds one for every
+activation, more when the first starts after the boot fail. The count is
+not the restart count the API shows. Left alone it grows from boot to
+boot until one failed start leaves an activation failed, so after a
+reboot run the tool once with `--reset`: it disables and enables every
+enabled activation, one at a time, whatever its status. Each one starts
+again and acts on what is open at its start, as after any restart.
+
+It takes the gateway, the token and the TLS setting from
 the same flags and environment as the audit, so a oneshot user unit
 ordered after the platform's units (`After=automation-gateway.service
 automation-eda-api.service automation-eda-daphne.service
