@@ -323,7 +323,7 @@ event handed over by **FlashBlade - orchestrator post** (token, post, 202,
 one `orchestrator_post` record with the execution id) starts the capacity
 workflow.
 
-What the workflows then did, with and without reclaim candidates, is in
+What the workflows then do, with and without reclaim candidates, is in
 orchestrator/README.md, "Verified on a live instance", beside the file
 system growth and the drill schedule. The contract the definitions rely
 on (the unwrapped body, typed `${...}` values, artifacts and `job_url`,

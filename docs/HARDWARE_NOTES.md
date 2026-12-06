@@ -99,7 +99,7 @@ stated; a legacy FlashBlade on 4.5.6 (REST 2.17) is its replication peer
 - `/arrays/clients/performance` is per client connection: the row `name`
   is `<address>:<port>` (for example `192.0.2.10:893`), which the plugin
   splits into `client` and `client_port`. The figures are a lagged sample
-  (a 4 s dd burst showed on `/file-systems/performance` first) and the
+  (a short burst shows on `/file-systems/performance` first) and the
   list is empty while the array is idle. `sort=writes_per_sec-` and
   `limit` give the top N; `/file-systems/performance` and
   `/buckets/performance` take the same. The endpoint can answer "Service
@@ -244,7 +244,7 @@ REST, all under `/api/2.21/`:
   buckets/audit-filters?bucket_names=<b>&names=<f>` body `{"actions":
   [...], "s3_prefixes": [...]}` (`s3_prefixes` optional); `DELETE` with the
   same query; no PATCH, so a change is delete plus create. Filter names
-  are alphanumeric only, 1 to 63 characters: `eda-all` was rejected,
+  are alphanumeric only, 1 to 63 characters: `eda-all` is rejected,
   `edaall` works. The 43 actions come from `GET
   bucket-audit-filter-actions` and include `s3:All`, `s3:ReadOnly`,
   `s3:WriteOnly`, `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`,
@@ -422,8 +422,8 @@ the array serves: a 4.8.8 array answers every telemetry endpoint 404
   and source are as on 2.21.
 - The array POSTs to the endpoint path exactly as given, so a Prometheus
   3.x OTLP receiver needs `<host>:9090/api/v1/otlp/v1/metrics`;
-  `/api/v1/otlp` alone answers 404 and nothing is stored. On a Prometheus
-  3.16 receiver the first 60 s policies showed up within two minutes.
+  `/api/v1/otlp` alone answers 404 and nothing is stored. The first 60 s
+  policies show up in the receiver within two minutes.
 - In Prometheus (the OTLP receiver with `translation_strategy:
   UnderscoreEscapingWithSuffixes`) a dotted name becomes underscores,
   `storage_device_iops`, and the resource attributes become labels when
@@ -770,8 +770,8 @@ and write them.
   that it decrypts every value the activation's credentials inject, extra
   vars and environment alike, with one `ansible-vault` process each, a
   second or more apiece. An activation with four credentials and 34
-  injected values sent its first heartbeat after 57 seconds or not at
-  all; the same rulebook with two credentials and 24 values took 39. The
+  injected values sends its first heartbeat after 57 seconds or not at
+  all; the same rulebook with two credentials and 24 values takes 39. The
   rest is small, six to twelve seconds standalone: one `ansible-galaxy
   collection list` for every FQCN the rulebook names (a source or a
   filter), the rule engine's Java start and the source's imports. An
@@ -888,15 +888,14 @@ seed, the two images and the activations are written around;
   down, one at a time, once the EDA API answers.
 - After a boot the worker starts every activation in the same second.
   With daphne's default timeout the websocket service cannot accept
-  twenty-five handshakes in time: thirteen of fifteen FlashBlade
-  activations failed their first start and three the second as well, so
-  the boot cost each activation one to three failed starts and two such
-  boots can put one past the limit. A failed try still runs its rulebook
-  long enough to act on what is open at start, so the notifications of
-  open alerts arrive two or three times. With daphne started with
-  `--websocket_connect_timeout 60` all twenty-five run on their first
-  start, the notifications arrive once, and the boot costs each
-  activation the one failed start.
+  twenty-five handshakes in time: most activations fail their first start
+  and some the second as well, so a boot costs an activation up to three
+  failed starts and two such boots can put one past the limit. A failed
+  try still runs its rulebook long enough to act on what is open at
+  start, so the notifications of open alerts arrive two or three times.
+  With daphne started with `--websocket_connect_timeout 60` every
+  activation runs on its first start, the notifications arrive once, and
+  the boot costs each activation the one failed start.
 - A unit that tends the activations after a boot must leave the worker's
   own retries alone. Between two tries an activation reads `failed` for
   some seconds, and one started from outside at that moment loses the try
@@ -922,24 +921,23 @@ seed, the two images and the activations are written around;
   memory. With the host deep in swap, gunicorn kills the API's workers
   ("WORKER TIMEOUT ... Perhaps out of memory?") and the gateway answers
   500 or 503 to every EDA read, the status endpoint included, while the
-  activations keep running and the controller still answers. On the lab
-  the memory went to another process on the shared host (the
-  orchestrator's background worker at some 10 GB resident), not to a
-  job, although a job hour makes it worse. Schedule a check that reads
+  activations keep running and the controller still answers. The memory
+  can go to another process on a shared host (an orchestrator's
+  background worker at some 10 GB resident) and not to a job, although a
+  job hour makes it worse. Schedule a check that reads
   the EDA API outside the job hours and give it a retry budget of
   minutes; a host that swaps needs the memory back before any EDA read is
   trusted.
 - Reading an activation's detail is not free: the serializer walks its
   instances, and an activation that has restarted thirty times answers
-  slowly. A script that polled details every few seconds across a dozen
-  activations kept both gunicorn workers of the EDA API at full CPU and
-  pushed the listing past its timeout; polling once a minute did not.
+  slowly. A script that polls details every few seconds across a dozen
+  activations keeps both gunicorn workers of the EDA API at full CPU and
+  pushes the listing past its timeout; polling once a minute does not.
 - `ansible.eda.rulebook_activation` (2.13) creates an activation enabled
   unless `state` is `disabled`; its `enabled` parameter does not decide
-  it. An activation created enabled starts at once: fifteen created that
-  way ran for a quarter to half a minute before the seed disabled them,
-  long enough to start four jobs. The seed therefore creates with `state:
-  disabled`.
+  it. An activation created enabled starts at once and can launch jobs
+  in the seconds before a seed disables it. The seed therefore creates
+  with `state: disabled`.
 - `ansible.eda.rulebook_activation` cannot modify an activation. The
   enabled flag is the one thing a seed can still set, so the seed
   enforces it on every run and a site keeps it true once the activations
@@ -981,9 +979,9 @@ seed, the two images and the activations are written around;
   filters.
 - A JSON text handed from one task to another through `vars:` can arrive
   as a dict: `lookup('file', ...)` of a request file, passed as
-  `s3_body` and templated again in a task's `environment:`, reached the
-  S3 helper as a Python repr with single quotes (seen on the lab: the
-  mirrored request object was not JSON). `tasks/s3_object.yml` therefore
+  `s3_body` and templated again in a task's `environment:`, reaches the
+  S3 helper as a Python repr with single quotes, and the mirrored request
+  object is not JSON. `tasks/s3_object.yml` therefore
   carries bodies base64-encoded (`S3_BODY_B64`, a string or a dict
   turned back into JSON first) and decodes them in the helper, and
   `s3_approval.yml` treats an object that parses to an empty dict as

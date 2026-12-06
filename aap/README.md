@@ -453,8 +453,8 @@ Two rules for a busy platform host:
   one 502 and the start fails at once; past the restart policy's limit
   the activation stays failed. Several activations starting or retrying
   together make it worse, since every attempt costs a container start and
-  more websocket work. Restart a failed one (or disable and enable it)
-  until it reports running. `tools/activation_audit.py --recreate`
+  more websocket work. Start a failed one again by disabling and
+  enabling it ("After a host reboot"). `tools/activation_audit.py --recreate`
   creates one activation at a time for the same reason.
 - Name, in the rulebook vars' `automation_users`, the user the API tokens
   in the credentials belong to. Every job the platform runs logs in to

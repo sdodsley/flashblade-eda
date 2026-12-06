@@ -13,8 +13,8 @@ release documentation.
 
 ## 1. Thesis
 
-The FlashArray project turned the array's alert log, audit log and
-performance history into rulebook events and acted through the collection.
+The FlashArray project turns the array's alert log, audit log and
+performance history into rulebook events and acts through the collection.
 FlashBlade has all three, and four things FlashArray does not:
 
 - **Data-plane events.** File-access audit records (user, client IP, path,
@@ -563,7 +563,7 @@ outbound Socket Mode websocket and needs no inbound port. Details:
   eradication delay and the maintenance window are array-wide, the client
   VM hosts the OTLP receiver, and the 4.5.6 peer has no LLDP, CSR or
   object audit. An array connection made with replication addresses stays
-  `connecting` on this pair; the one the drill uses was made with the
+  `connecting` on this pair; the one the drill uses is made with the
   management address and the connection key alone
   ([HARDWARE_NOTES.md](HARDWARE_NOTES.md), "Replication"). A rulebook host
   behind NAT needs the receiver on a host the array reaches and
