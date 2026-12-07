@@ -838,7 +838,8 @@ seed, the two images and the activations are written around;
   credential chosen at launch for the S3 templates, never two such
   credentials on one template or activation. `tools/activation_audit.py`
   leaves the injected keys (`purefb_arrays`, `config_arrays`) out of its
-  comparison, because the fleet credential injects them.
+  comparison, because the fleet credential injects them, and the brief's
+  settings, which no activation carries.
 - Activations run with host networking: a listener inside an activation
   (the syslog and Alertmanager sources) listens on the host's port. The
   arrays' syslog servers and Alertmanager therefore address the platform

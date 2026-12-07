@@ -64,6 +64,33 @@ def test_expected_vars_follow_the_seed_recipe(audit):
     assert "orchestrator_url" not in attached  # the credential injects it
 
 
+def test_keys_only_a_job_template_reads_reach_no_activation(audit):
+    example = dict(EXAMPLE, brief_hours=24, llm_enabled=False, llm_url="")
+    site = dict(SITE, llm_enabled=True, llm_url="http://llm.site:11434")
+    got = audit.expected_extra_vars(example, site, "FlashBlade", False)
+    assert not set(audit.JOB_ONLY) & set(got)
+    assert got["alerts_interval"] == 60
+    # the tool's list is the seed's, the seed leaves it out of both
+    # renderings, the vars file has every key and no rulebook reads one
+    seed_text = (ROOT / "aap" / "seed.yml").read_text()
+    block = seed_text.partition("\n    brief_keys:\n")[2]
+    seed_keys = re.match(r"(?:      - \w+\n)+", block).group(0).split()[1::2]
+    assert sorted(audit.JOB_ONLY) == sorted(seed_keys)
+    assert seed_text.count("] + brief_keys)") == 2
+    documented = yaml.safe_load((ROOT / "vars" / "example.yml").read_text())
+    assert set(audit.JOB_ONLY) <= set(documented)
+    rulebooks = [
+        path
+        for folder in ("extensions/eda/rulebooks", "rulebooks")
+        for path in (ROOT / folder).rglob("*.yml")
+    ]
+    assert rulebooks
+    for path in rulebooks:
+        text = path.read_text()
+        used = [key for key in audit.JOB_ONLY if re.search(rf"\b{key}\b", text)]
+        assert not used, (path.name, used)
+
+
 def test_placeholders_count_only_where_they_would_act(audit):
     live = dict(EXAMPLE, orchestrator_enabled=True)
     found = dict(audit.placeholders(live))

@@ -418,7 +418,10 @@
     # (config_arrays falls back to it in the rulebooks) and orchestrator_url
     # from the orchestrator credential on the activations that carry it (the
     # controller refuses a key that both the extra vars and a credential
-    # define). aap_organization is added for the run_job_template actions.
+    # define). The keys only the brief's job template reads (brief_keys)
+    # are left out too: no rulebook uses them, and a new one of them would
+    # otherwise make every running activation differ from the file.
+    # aap_organization is added for the run_job_template actions.
     # The vars file holds no secrets, so the facts are logged.
     - name: Extra vars the activations carry
       ansible.builtin.set_fact:
@@ -428,13 +431,13 @@
         activation_extra_vars: >-
           {{ (lookup('file', playbook_dir ~ '/../vars/example.yml') | from_yaml)
              | combine(lookup('file', aap_eda_vars_file) | from_yaml) | dict2items
-             | rejectattr('key', 'in', ['purefb_arrays', 'config_arrays'])
+             | rejectattr('key', 'in', ['purefb_arrays', 'config_arrays'] + brief_keys)
              | items2dict | combine({'aap_organization': aap_organization})
              | to_nice_yaml(indent=2, width=1000) }}
         activation_extra_vars_without_orchestrator_url: >-
           {{ (lookup('file', playbook_dir ~ '/../vars/example.yml') | from_yaml)
              | combine(lookup('file', aap_eda_vars_file) | from_yaml) | dict2items
-             | rejectattr('key', 'in', ['purefb_arrays', 'config_arrays', 'orchestrator_url'])
+             | rejectattr('key', 'in', ['purefb_arrays', 'config_arrays', 'orchestrator_url'] + brief_keys)
              | items2dict | combine({'aap_organization': aap_organization})
              | to_nice_yaml(indent=2, width=1000) }}
 

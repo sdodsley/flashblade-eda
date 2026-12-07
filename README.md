@@ -658,7 +658,8 @@ inputs; in outline:
 An activation's extra vars are the site vars file (`FBEDA_VARS`, else
 `vars/example.yml`) laid over `vars/example.yml`, minus the keys the
 credentials inject (`purefb_arrays`, `config_arrays`, and `orchestrator_url`
-when the orchestrator credential is attached), plus `aap_organization`. The
+when the orchestrator credential is attached) and the brief's settings,
+which only its job template reads, plus `aap_organization`. The
 seed creates the activations disabled and, when `aap_eda_activations_enabled`
 is true, enables them ten seconds apart. It refuses example placeholders,
 keeps every secret under `no_log`, and reports the EDA credentials as changed

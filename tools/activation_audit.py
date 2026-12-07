@@ -20,7 +20,8 @@ An activation keeps the extra vars it was created with. aap/seed.yml renders
 them from the site vars file laid over vars/example.yml, minus the keys the
 attached credentials inject (purefb_arrays and config_arrays from the fleet
 credential, orchestrator_url from the orchestrator credential when it is
-attached), plus aap_organization. This tool renders the same thing from the
+attached) and the keys only the brief's job template reads, plus
+aap_organization. This tool renders the same thing from the
 same files and compares it with the activation of every platform rulebook
 ("FlashBlade rulebook - <file stem>", read by its full name; the controller's
 list is never asked for): keys that differ, are missing or are extra, values
@@ -64,6 +65,24 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PREFIX = "FlashBlade rulebook - "
 INJECTED = ("purefb_arrays", "config_arrays")
+# Keys of the vars file that only a job template's playbook reads
+# (aap/seed.yml: brief_keys). No rulebook uses them and the seed gives
+# them to no activation.
+JOB_ONLY = (
+    "brief_hours",
+    "brief_still_minutes",
+    "brief_groups_shown",
+    "brief_post_when_empty",
+    "brief_model_labels",
+    "brief_labels",
+    "llm_enabled",
+    "llm_url",
+    "llm_model",
+    "llm_timeout_s",
+    "llm_num_ctx",
+    "llm_num_predict",
+    "llm_max_prompt_chars",
+)
 ORCHESTRATOR_CREDENTIAL = "Orchestrator"
 # The credentials the seed makes for an activation, by the lead of their
 # names, and the marks in a rulebook's text that call for each (None: every
@@ -135,10 +154,11 @@ def env_insecure():
 # ---------------------------------------------------------------- the maths
 def expected_extra_vars(example, site, organization, orchestrator_attached):
     """What the seed renders: the site file over the example, minus the
-    credential-injected keys, plus aap_organization."""
+    credential-injected keys and the keys only a job template reads, plus
+    aap_organization."""
     merged = dict(example or {})
     merged.update(site or {})
-    for key in INJECTED:
+    for key in INJECTED + JOB_ONLY:
         merged.pop(key, None)
     if orchestrator_attached:
         merged.pop("orchestrator_url", None)

@@ -421,7 +421,9 @@ ready within sixty seconds. Each activation gets:
   `config_arrays`, so that the config and change-control sources fall back
   to the fleet list; and `orchestrator_url` when the orchestrator
   credential is attached. The controller refuses an activation whose
-  extra vars and credentials define the same key;
+  extra vars and credentials define the same key. The brief's settings
+  (`brief_*`, `llm_*`) are left out as well: only its job template reads
+  them;
 - when its rulebook names `purefb_arrays` or `config_arrays`, the
   `FlashBlade fleet - <organization>` EDA credential. Its type injects
   the arrays list as the variable `purefb_arrays`, the list the
