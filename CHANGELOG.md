@@ -8,6 +8,13 @@
   `ghcr.io/sdodsley/flashblade-eda-de` tagged with the commit sha, `latest`
   from `main` and the release tag; `aap_eda_de_registry: ghcr.io/sdodsley`
   makes a site pull it instead of loading an image by hand.
+- `playbooks/brief.yml` posts one message on the notifications of the last
+  day, grouped and counted. On the platform `FlashBlade - brief` runs it
+  daily and reads the notify jobs with a platform token credential the seed
+  now creates. With `llm_enabled` a language model gives each group shown
+  one label of `brief_labels` (the `llm_chat` module, `tasks/llm_text.yml`);
+  an answer outside the list is dropped, the label decides nothing and the
+  brief is the same message without it.
 
 ## 0.2.3 (2026-12-06)
 

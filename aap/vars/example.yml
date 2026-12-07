@@ -126,6 +126,15 @@ aap_slack_webhook_env: SLACK_WEBHOOK_URL
 aap_slack_bot_token_env: SLACK_BOT_TOKEN
 aap_slack_channel_env: SLACK_CHANNEL
 
+# --- platform token ----------------------------------------------------------
+# "FlashBlade - brief" reads the notify jobs of its window from the
+# controller, so its template carries a platform token credential (the
+# built-in Red Hat Ansible Automation Platform type, which injects AAP_TOKEN,
+# AAP_HOSTNAME and AAP_VALIDATE_CERTS). A token of a user with read on the
+# organization's jobs is enough. This names the environment variable the
+# token comes from, the seeding token by default.
+aap_platform_token_env: AAP_TOKEN
+
 # --- variables every job template carries ----------------------------------
 # Paths are inside the execution environment: /tmp exists and is writable,
 # and disappears with the job. The durable record of a job in the platform
@@ -137,7 +146,7 @@ aap_slack_channel_env: SLACK_CHANNEL
 # seed adds fb_api_version from the rulebook vars file (aap_eda_vars_file)
 # and, per template, the keys its playbook needs from the same file
 # (object_store, the telemetry and containment settings, the showback and
-# selftest settings).
+# selftest settings, the brief and language model settings).
 aap_job_extra_vars:
   alert_log: /tmp/flashblade-eda-alerts.log
   request_dir: /tmp/flashblade-eda-requests
@@ -171,6 +180,9 @@ aap_rebuild_workflow_nodes: false
 # (dr_drill_force false), so with the UTC zone its hour must be the
 # dr_drill_hour of the rulebook vars file; a site whose orchestrator has
 # dr_drill_schedule.json published drills from there and disables this one.
+# The brief schedule launches "FlashBlade - brief", one message on the
+# notifications of the day before; standalone the playbook runs by hand or
+# from cron.
 aap_schedule_timezone: UTC
 aap_schedules:
   dr_drill:
@@ -181,6 +193,9 @@ aap_schedules:
     enabled: true
   selftest:
     time: "06:00"
+    enabled: true
+  brief:
+    time: "07:00"
     enabled: true
 
 # --- Event-Driven Ansible controller ---------------------------------------

@@ -56,6 +56,7 @@ TEMPLATE_PLAYBOOKS = {
     "FlashBlade - alert runbook": "alert_runbook.yml",
     "FlashBlade - apply baseline": "apply_baseline.yml",
     "FlashBlade - auditor guard": "auditor_guard.yml",
+    "FlashBlade - brief": "brief.yml",
     "FlashBlade - canary": "canary.yml",
     "FlashBlade - capacity reclaim": "capacity_reclaim.yml",
     "FlashBlade - capacity request": "capacity_request.yml",
@@ -196,6 +197,7 @@ def test_job_templates_txt_names_only_fixed_templates(allowed):
     assert allowed <= set(TEMPLATE_PLAYBOOKS), sorted(allowed - set(TEMPLATE_PLAYBOOKS))
     for name in (
         "FlashBlade - apply baseline",
+        "FlashBlade - brief",
         "FlashBlade - maintenance window",
         "FlashBlade - release locks",
         "FlashBlade - selftest",

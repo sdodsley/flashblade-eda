@@ -35,6 +35,14 @@ ARTIFACT_KEYS = {
     "reconcile.yml": {"ntp_changed", "dns_changed"},
     "apply_baseline.yml": {"ntp_changed", "dns_changed", "git_head"},
     "notify.yml": {"record_kind"},
+    "brief.yml": {
+        "record_kind",
+        "total",
+        "groups",
+        "labelled",
+        "model_outcome",
+        "posted",
+    },
     "flag_alert.yml": {"alert_id", "flagged"},
     "grow_fs.yml": {"file_system", "old_size", "new_size", "outcome"},
     "user_quota.yml": {
@@ -627,6 +635,7 @@ JOB_TEMPLATE_NAMES = {
     "FlashBlade - alert runbook",
     "FlashBlade - apply baseline",
     "FlashBlade - auditor guard",
+    "FlashBlade - brief",
     "FlashBlade - canary",
     "FlashBlade - capacity reclaim",
     "FlashBlade - capacity request",

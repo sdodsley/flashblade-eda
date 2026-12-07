@@ -148,6 +148,16 @@ matters.
   playbook; a webhook request or an alert that does not fit is logged by
   the ruleset's last rule, and a syslog line whose array name does not
   fit starts nothing.
+- **A language model labels, and decides nothing.** With `llm_enabled` the
+  brief sends the severity and subject of each group it shows to the
+  server at `llm_url`, one group per request, over plain HTTP when the
+  address says so, and no credential. Point it at a server the site runs.
+  The answer can only be one label of `brief_labels`: the server is held
+  to the list, the module and the playbook each check it, and anything
+  else is dropped. No rule, approval or module reads a label, and the
+  brief is complete without it. Text in a notification's subject can
+  steer a model whatever its instructions say; here it can at most earn
+  its own group a wrong label. No free text from the model is shown.
 - **The raw REST tasks log in with the API token.** `tasks/fb_rest.yml`
   exchanges the inventory token for a session at `POST /api/login` for the
   endpoints the collection has no module for (QoS policies, maintenance

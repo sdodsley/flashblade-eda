@@ -92,10 +92,11 @@ installed collection by FQCN: the event sources
 `sdodsley.flashblade_eda.purefb_events`,
 `sdodsley.flashblade_eda.purefb_syslog` and
 `sdodsley.flashblade_eda.purefb_object_audit`, the event filter
-`sdodsley.flashblade_eda.jinja_safe` on the stock sources, and the eleven
+`sdodsley.flashblade_eda.jinja_safe` on the stock sources, the eleven array
 modules under `plugins/modules/` (`sdodsley.flashblade_eda.purefb_log_target`
-and its siblings). `make collection`, which `make deps` runs last, builds the
-tarball into `build/` and installs it under `./collections`;
+and its siblings), the `llm_chat` module beside them and the filters of the
+brief under `plugins/filter/`. `make collection`, which `make deps` runs last,
+builds the tarball into `build/` and installs it under `./collections`;
 [docs/PACKAGING.md](docs/PACKAGING.md) has the details.
 
 `run.sh` sources `env.sh`, which:
@@ -216,16 +217,20 @@ plugins/modules/                       purefb_log_target, purefb_audit_policy, p
                                        configuration), purefb_telemetry_target, purefb_telemetry_policy, purefb_maintenance,
                                        purefb_qos, purefb_fs_session, purefb_legal_hold, purefb_alert_flag, purefb_eradication:
                                        what the collection has no module for yet
+                                       llm_chat: one answer from a language model, held to a fixed list for the labels of the brief
+plugins/filter/                        brief.py: the notifications of a window grouped, counted and labelled (playbooks/brief.yml)
 playbooks/                             notify, alert_runbook (+ runbooks/<code>.yml), flag_alert, identify_led, reconcile,
                                        apply_baseline, remediate_ntp, remediate_dns, capacity_request/reclaim,
                                        orchestrator_post, grow_fs, user_quota, client_diagnose, qos_cap, qos_lift,
                                        maintenance_window, session_check, canary, s3_anomaly, landing, lock_on_arrival,
                                        s3_approval, auditor_guard, posture_revert, telemetry_setup, telemetry_check,
                                        quarantine_client, tarpit, release_locks, replication_resume, dr_drill
-                                       (+ tasks/dr_drill_one.yml, one drill), showback, selftest, renew_certificate,
+                                       (+ tasks/dr_drill_one.yml, one drill), showback, selftest, renew_certificate, brief
+                                       (+ tasks/brief_label_one.yml, one group's label),
                                        tasks/resolve_array.yml (the array's URL and token), tasks/fb_rest.yml (one raw
                                        REST call for the endpoints the collection has no module for), tasks/s3_object.yml
-                                       (one S3 get, head, put or legal hold with the keys read from the environment)
+                                       (one S3 get, head, put or legal hold with the keys read from the environment),
+                                       tasks/llm_text.yml (one answer from a language model, or none)
 prometheus/                            flashblade.rules.yml (generated from the lab array's twelve metric policies),
                                        prometheus.example.yml (the OTLP receiver, no scrape jobs), alertmanager.example.yml
                                        (routing to the EDA listener), README.md (how the array pushes, how to run the
@@ -517,6 +522,51 @@ write, with the writer's key, user and address attached by the array. When
 `approval_keys` is empty, any key of the account that is not an automation key
 may approve.
 
+### The brief
+
+`playbooks/brief.yml` posts one message on the notifications of the last
+`brief_hours` hours (24). Notifications that say the same thing about the
+same array at the same severity are one group; a count that opens the
+subject is left out of the comparison, an alert code or a name is not. The
+message is a headline with the totals and one line per group for the first
+`brief_groups_shown` groups: its count, when it was first and last sent and
+whether it is still being sent. A window without notifications is posted
+only with `brief_post_when_empty`.
+
+Standalone the notifications are the notify records of the alert log, and
+the playbook runs by hand or from cron. On the platform they are the
+controller's `FlashBlade - notify` jobs of the window, read with a platform
+token, and the schedule `FlashBlade - brief (daily)` launches it.
+
+With `llm_enabled` a language model labels the groups. Each group shown ends
+with `; label: <name>`, one of `brief_labels` (hardware, capacity,
+replication, access, configuration, monitoring, other), and the message
+says the labels are the model's reading. `playbooks/tasks/llm_text.yml`
+asks a server that speaks the Ollama API (`llm_url`, `llm_model`) through
+the `llm_chat` module:
+
+- **Every number comes from the playbook.** Counts, times, the order of the
+  groups and whether the brief is posted do not depend on a label.
+- **A label can only be one of the list.** The model is asked once per
+  group and sees that group's severity and subject, nothing of the others.
+  The request carries the list as the only answers the server accepts, the
+  module checks the answer against it and the playbook compares it with the
+  list again; anything else is dropped and the line stands without a label.
+  A notification's text can at most earn its own group a wrong label.
+- **A label decides nothing.** No rule, approval or module reads it.
+- **What the model reads is data.** It travels inside a block the system
+  message declares to be recorded data, and no credential is sent.
+- **No free text from the model is shown.** A model asked to word the
+  groups now and then gets a state wrong, shortens an array's name and
+  repeats a sentence planted in a notification's subject
+  ([docs/HARDWARE_NOTES.md](docs/HARDWARE_NOTES.md), "Language model").
+- **A prompt goes whole or not at all.** One too long for
+  `llm_max_prompt_chars` or for the model's context is refused, not trimmed.
+- **The model is optional at every run.** Off, slow, failing or silent, the
+  brief is the same message without labels, a server that fails is asked
+  once, and the brief record in the alert log says what happened (`labels`,
+  `model_outcome`). `llm_enabled` is off by default.
+
 ## Decision environment and Ansible Automation Platform
 
 `decision-environment/` holds a Containerfile and an ansible-builder
@@ -589,14 +639,16 @@ inputs; in outline:
   (below), `Orchestrator service account` and `Slack webhook` (defined exactly
   as the sibling project defines them, so that either seed is idempotent
   against the other), the platform user the `run_job_template` actions launch
-  as and, for a private repository, a source control token;
-- 35 job templates `FlashBlade - <playbook words>`, one per playbook, which
+  as, a platform token for the brief and, for a private repository, a source
+  control token;
+- 36 job templates `FlashBlade - <playbook words>`, one per playbook, which
   prompt for extra vars, credentials and a limit;
 - the controller-tier workflow
   `FlashBlade - capacity reclaim (controller tier)`: request, a human approval
   node, reclaim, and notify on rejection or failure;
 - the daily schedules `FlashBlade - DR drill (nightly)`,
-  `FlashBlade - showback (daily)` and `FlashBlade - selftest (daily)`;
+  `FlashBlade - showback (daily)`, `FlashBlade - selftest (daily)` and
+  `FlashBlade - brief (daily)`;
 - the notification template `Slack - flashblade-eda`, when a bot token and
   channel are set;
 - on the EDA side, the decision environment `FlashBlade EDA DE`, the
@@ -739,6 +791,12 @@ The unit tests stub `boto3` when it is not installed. They cover:
 - **`test_de_image_workflow.py`:** the workflow that builds and publishes the
   decision environment image: its triggers, token permissions, image name,
   smoke run and tags.
+- **`test_llm_chat.py`, `test_brief_filter.py`, `test_brief_playbook.py`:** the
+  model client against a model server in a thread (every outcome, the
+  cleaning of the answer, an answer held to a format), the grouping,
+  counting and labelling of the brief, and
+  `brief.yml` run against a fake model, Slack webhook and controller
+  (skipped without `ansible-playbook`).
 - **`test_orchestrator_bridge.py`:** `orchestrator_post.yml` against
   `tests/mock_orchestrator.py` (skipped without `ansible-playbook`).
 - **`test_ao_lint.py`:** every linter rule with a fixture under

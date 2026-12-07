@@ -1,0 +1,73 @@
+---
+# Copyright 2026 Everpure, Inc.
+# SPDX-License-Identifier: Apache-2.0
+#
+# One short text from a language model, for a person to read beside the
+# facts it was given. Include it with
+#   llm_system     what the model is to do, and that the data is data
+#   llm_prompt     the request, the recorded data inside <data> tags
+#   llm_max_chars  the longest text wanted (600)
+#   llm_format     optional: a JSON schema; the answer is then JSON held to
+#                  it, returned in llm_json, and llm_text is empty
+# and read, afterwards,
+#   llm_text           one paragraph of plain text; empty unless the outcome is ok
+#   llm_json           the parsed answer when llm_format is given, else {}
+#   llm_outcome        disabled | ok | timeout | error | empty | too_long | truncated | invalid
+#   llm_detail         a few words on an outcome other than ok, never the server's or the model's
+#   llm_seconds        how long the request took
+#   llm_model          the model asked
+#   llm_prompt_tokens  tokens of the prompt, as the server counted them
+#   llm_output_tokens  tokens the model wrote
+# The site's settings come from the vars file: llm_enabled (false), llm_url
+# (the server's base address; the request goes to <llm_url>/api/chat),
+# llm_model, llm_timeout_s, llm_num_ctx, llm_num_predict and
+# llm_max_prompt_chars. Where llm_enabled, llm_url or llm_model is not
+# given, the environment variable LLM_ENABLED, LLM_URL or LLM_MODEL stands
+# in. With the model off nothing is sent and the outcome is disabled. A
+# prompt goes whole or not at all: one longer than llm_max_prompt_chars is
+# not sent and one longer than the model's context is refused by the server
+# (too_long both). An answer that reached llm_num_predict is withheld
+# (truncated), and so is one that does not fit llm_format (invalid).
+#
+# The tasks never fail the play, whatever the server does: a caller shows
+# what it has without the text. The text is wording only. Counts, names and
+# times come from the caller's own data and are shown beside it; nothing
+# from the text is compared, parsed or passed to a module. A caller that
+# wants an answer it can check asks with llm_format and an enum, and
+# compares llm_json with its own list before it uses it. The numbers are
+# facts set from a template: use them with | int or | float.
+- name: Settle whether the language model is asked
+  ansible.builtin.set_fact:
+    llm_asked: "{{ llm_enabled | default(lookup('env', 'LLM_ENABLED') | default('false', true)) | bool }}"
+
+- name: Ask the language model
+  when: llm_asked | bool
+  sdodsley.flashblade_eda.llm_chat:
+    url: "{{ llm_url | default(lookup('env', 'LLM_URL'), true) }}"
+    model: "{{ llm_model | default(lookup('env', 'LLM_MODEL') | default('gemma3:12b', true), true) }}"
+    system: "{{ llm_system | default('') }}"
+    prompt: "{{ llm_prompt }}"
+    timeout: "{{ llm_timeout_s | default(90) | int }}"
+    num_ctx: "{{ llm_num_ctx | default(8192) | int }}"
+    num_predict: "{{ llm_num_predict | default(220) | int }}"
+    max_prompt_chars: "{{ llm_max_prompt_chars | default(24000) | int }}"
+    max_chars: "{{ llm_max_chars | default(600) | int }}"
+    format: "{{ llm_format | default(omit) }}"
+  register: llm_answer
+  failed_when: false
+
+- name: Keep the text and how the request went
+  ansible.builtin.set_fact:
+    llm_text: "{{ (llm_answer.text | default('') if llm_answer.outcome | default('') == 'ok' else '') | string }}"
+    llm_json: "{{ llm_answer.json | default({}) if llm_answer.outcome | default('') == 'ok' else {} }}"
+    llm_outcome: "{{ llm_answer.outcome | default('error' if llm_asked | bool else 'disabled') | string }}"
+    llm_detail: "{{ llm_answer.reason | default('the module did not run' if llm_asked | bool else '') | string }}"
+    llm_seconds: "{{ llm_answer.seconds | default(0) }}"
+    llm_model: "{{ llm_answer.model | default(llm_model | default(lookup('env', 'LLM_MODEL') | default('gemma3:12b', true), true)) | string }}"
+    llm_prompt_tokens: "{{ llm_answer.prompt_tokens | default(0) }}"
+    llm_output_tokens: "{{ llm_answer.output_tokens | default(0) }}"
+
+- name: Note a request that gave no text
+  when: llm_outcome not in ['ok', 'disabled']
+  ansible.builtin.debug:
+    msg: "no text from the language model: {{ llm_outcome }} ({{ llm_detail }})"

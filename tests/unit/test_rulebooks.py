@@ -43,6 +43,8 @@ POLLING_SOURCES = (
 # are what the playbook reads without a default; a rule may pass more.
 REQUIRED_EXTRA_VARS = {
     "playbooks/notify.yml": {"severity", "subject", "target_array", "alert_log"},
+    # launched by a schedule or by hand, never by a rule
+    "playbooks/brief.yml": set(),
     "playbooks/alert_runbook.yml": {
         "severity",
         "subject",

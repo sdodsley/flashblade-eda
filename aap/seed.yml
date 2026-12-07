@@ -16,15 +16,17 @@
 # "Slack webhook" credential types; one credential per array, one fleet
 # credential carrying every array, one object store credential per entry of
 # aap_object_stores, one for the orchestrator service account when its
-# variables are set, one for the Slack webhook when its variable is set and
-# one source control credential when the repository token is set; the
+# variables are set, one for the Slack webhook when its variable is set, one
+# platform token credential for the brief and one source control credential
+# when the repository token is set; the
 # "FlashBlades" inventory with one host per array plus localhost; the
 # project; the execution environment reference; one job template per
 # playbook, each with the fleet credential attached (the S3 templates also
 # carry the object store credential, notify the Slack webhook, the
-# orchestrator post the service account); the controller-tier capacity
-# workflow (request -> approval -> reclaim, notify on failure); three daily
-# schedules (DR drill, showback, selftest); and, on the Event-Driven Ansible
+# orchestrator post the service account; the brief carries the platform
+# token and the Slack webhook instead); the controller-tier capacity
+# workflow (request -> approval -> reclaim, notify on failure); four daily
+# schedules (DR drill, showback, selftest, brief); and, on the Event-Driven Ansible
 # controller, a decision environment, a project, the same credential types
 # and credentials, a platform user credential and one activation per
 # platform rulebook (extensions/eda/rulebooks/platform/). Nothing here
@@ -63,6 +65,7 @@
     object_store_credential_prefix: "FlashBlade object store - "
     orchestrator_credential_name: "Orchestrator service account - flashblade-eda"
     platform_credential_name: "Platform user - flashblade-eda"
+    platform_token_credential_name: "Platform token - flashblade-eda"
     slack_credential_name: "Slack webhook - flashblade-eda"
     slack_notification_name: "Slack - flashblade-eda"
     scm_credential_name: "Source control - flashblade-eda"
@@ -123,12 +126,27 @@
       - dr_drill_hour
       - dr_drill_discard
       - showback_prefix
+    brief_keys:
+      - brief_hours
+      - brief_still_minutes
+      - brief_groups_shown
+      - brief_post_when_empty
+      - brief_model_labels
+      - brief_labels
+      - llm_enabled
+      - llm_url
+      - llm_model
+      - llm_timeout_s
+      - llm_num_ctx
+      - llm_num_predict
+      - llm_max_prompt_chars
     s3_vars: "{{ activation_site_vars | dict2items | selectattr('key', 'in', ['object_store']) | items2dict }}"
     telemetry_vars: "{{ activation_site_vars | dict2items | selectattr('key', 'in', telemetry_keys) | items2dict }}"
     contain_vars: "{{ activation_site_vars | dict2items | selectattr('key', 'in', contain_keys) | items2dict }}"
     selftest_vars: "{{ activation_site_vars | dict2items | selectattr('key', 'in', selftest_keys) | items2dict | combine({'target_array': all_arrays}) }}"
     showback_vars: "{{ activation_site_vars | dict2items | selectattr('key', 'in', showback_keys) | items2dict | combine({'target_array': all_arrays}) }}"
     dr_drill_vars: "{{ activation_site_vars | dict2items | selectattr('key', 'in', dr_drill_keys) | items2dict | combine({'dr_drills': aap_dr_drills}) }}"
+    brief_vars: "{{ activation_site_vars | dict2items | selectattr('key', 'in', brief_keys) | items2dict }}"
     # the fan-out playbooks (selftest, showback) take every array at once:
     # target_array is a comma-joined host pattern, as the standalone
     # housekeeping tick passes it
@@ -161,6 +179,13 @@
         description: "Raise the audit log bucket's quota or reattach the audit baseline when the object audit stops flowing; artifacts mode, changed_objects, outcome"
         credentials: "{{ s3_credentials }}"
         extra_vars: "{{ s3_vars }}"
+      # Reaches no array: the platform token reads the notify jobs of the
+      # window, the Slack webhook posts the brief.
+      - name: "FlashBlade - brief"
+        playbook: playbooks/brief.yml
+        description: "Post one message on the notifications of the last day: counted groups and, with a language model configured, a label per group from a fixed list; artifacts record_kind, total, groups, labelled, model_outcome, posted"
+        credentials: "{{ [platform_token_credential_name] + ([slack_credential_name] if slack_seeded | bool else []) }}"
+        extra_vars: "{{ brief_vars }}"
       - name: "FlashBlade - canary"
         playbook: playbooks/canary.yml
         description: "Disable the access key that read a canary object; artifacts access_key_id, user, disabled"
@@ -308,6 +333,11 @@
         description: "Every day at {{ aap_schedules.selftest.time }} {{ aap_schedule_timezone }}: every array checks what the rulebooks depend on; a failed check is a critical record"
         rrule: "{{ schedule_dtstart }}{{ aap_schedules.selftest.time | replace(':', '') }}00 RRULE:FREQ=DAILY;INTERVAL=1"
         enabled: "{{ aap_schedules.selftest.enabled }}"
+      - name: "FlashBlade - brief (daily)"
+        template: "FlashBlade - brief"
+        description: "Every day at {{ aap_schedules.brief.time }} {{ aap_schedule_timezone }}: one message on the notifications of the last day, counted by group"
+        rrule: "{{ schedule_dtstart }}{{ aap_schedules.brief.time | replace(':', '') }}00 RRULE:FREQ=DAILY;INTERVAL=1"
+        enabled: "{{ aap_schedules.brief.enabled }}"
   tasks:
     - name: Refuse to run without the platform address and token
       ansible.builtin.assert:
@@ -315,6 +345,13 @@
           - aap_hostname | length > 0
           - aap_token | length > 0
         fail_msg: "set AAP_HOST and AAP_TOKEN (aap_hostname / aap_token) first"
+        quiet: true
+
+    - name: Refuse to run without the token the platform token credential stores
+      ansible.builtin.assert:
+        that:
+          - lookup('env', aap_platform_token_env) | length > 0
+        fail_msg: "{{ aap_platform_token_env }} must be set (aap_platform_token_env names the variable the platform token credential is read from)"
         quiet: true
 
     - name: Refuse to run with an array's environment variables unset
@@ -575,6 +612,26 @@
         state: present
       no_log: true
 
+    # The brief reads the controller's notify jobs: the built-in type
+    # injects the token as AAP_TOKEN, the gateway address as AAP_HOSTNAME
+    # and the TLS setting as AAP_VALIDATE_CERTS into the job. A token of a
+    # user with read on the organization's jobs is the right owner;
+    # aap_platform_token_env names the variable it comes from, the seeding
+    # token by default.
+    - name: Platform token credential for the brief
+      ansible.controller.credential:
+        name: "{{ platform_token_credential_name }}"
+        description: "Platform token the brief template reads the notify jobs with; injected as AAP_TOKEN, AAP_HOSTNAME and AAP_VALIDATE_CERTS"
+        organization: "{{ aap_organization }}"
+        credential_type: Red Hat Ansible Automation Platform
+        inputs:
+          host: "{{ aap_hostname }}"
+          oauth_token: "{{ lookup('env', aap_platform_token_env) }}"
+          verify_ssl: "{{ aap_validate_certs | bool }}"
+        update_secrets: "{{ aap_update_secrets | bool }}"
+        state: present
+      no_log: true
+
     # A private repository: the project clones with this credential (the
     # built-in Source Control type, the token as the password).
     - name: Source control credential for the project (when the repository token is set)
@@ -607,7 +664,7 @@
       ansible.controller.host:
         name: localhost
         inventory: "{{ aap_inventory_name }}"
-        description: "notify, capacity request / reclaim, alert runbook, landing, lock on arrival, session check, the orchestrator post and the DR drill run here"
+        description: "notify, the brief, capacity request / reclaim, alert runbook, landing, lock on arrival, session check, the orchestrator post and the DR drill run here"
         state: present
 
     - name: One host per array

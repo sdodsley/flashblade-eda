@@ -1,0 +1,22 @@
+---
+# Copyright 2026 Everpure, Inc.
+# SPDX-License-Identifier: Apache-2.0
+#
+# One group's label for playbooks/brief.yml, which loops over the groups it
+# shows with brief_item {index, data} and passes llm_system, llm_prompt and
+# llm_format (the JSON schema that holds the answer to the list of labels).
+# What the model answered is kept in brief_labels_found with the request's
+# outcome; the brief compares the label with its list before it shows it.
+# A server that does not answer is not asked again in this run.
+- name: Ask the language model for the group's label
+  when: not (brief_labels_stopped | default(false) | bool)
+  ansible.builtin.include_tasks:
+    file: "{{ playbook_dir }}/tasks/llm_text.yml"
+
+- name: Keep the answer and how the request went
+  when: not (brief_labels_stopped | default(false) | bool)
+  ansible.builtin.set_fact:
+    brief_labels_found: >-
+      {{ brief_labels_found | default([])
+         + [{'index': brief_item.index | int, 'label': (llm_json.label | default('')) | string, 'outcome': llm_outcome | string}] }}
+    brief_labels_stopped: "{{ llm_outcome in ['timeout', 'error', 'disabled'] }}"

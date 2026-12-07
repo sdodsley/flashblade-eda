@@ -530,6 +530,48 @@ selftest_checks: [rest, s3, audit, telemetry, prometheus]
 certs_auto_renew: false
 certs_renew_days: 365
 
+# --- the brief and the language model (playbooks/brief.yml) ---------------
+# One message on the notifications of the last brief_hours hours: a headline
+# with the totals and one line per group of identical notifications for the
+# first brief_groups_shown groups. A group last sent within
+# brief_still_minutes of the window's end counts as still being sent. A
+# window without notifications is posted only with brief_post_when_empty.
+brief_hours: 24
+brief_still_minutes: 120
+brief_groups_shown: 8
+brief_post_when_empty: false
+# With llm_enabled true and brief_model_labels a language model gives each
+# group shown one label from brief_labels (label: what belongs under it;
+# playbooks/tasks/llm_text.yml). The model is asked once per group, sees
+# that group's severity and subject only and can answer with nothing but
+# one of the labels, which is shown at the end of the group's line. Every
+# number in the message is counted by the playbook, nothing depends on a
+# label, and the brief is the same message without labels whenever the
+# model does not answer.
+# llm_url is the base address of a server that speaks the Ollama API (the
+# request goes to <llm_url>/api/chat). The severity and subject of each
+# group shown are all that is sent to it, and no credential. A request
+# longer than
+# llm_max_prompt_chars, or than llm_num_ctx tokens as the server counts
+# them, is refused, not trimmed; an answer that reaches llm_num_predict
+# tokens is withheld.
+llm_enabled: false
+llm_url: ""                     # http://llm.example.com:11434
+llm_model: gemma3:12b
+llm_timeout_s: 90
+llm_num_ctx: 8192
+llm_num_predict: 220
+llm_max_prompt_chars: 24000
+brief_model_labels: true
+brief_labels:
+  hardware: a blade, fan, power supply, drive, port or cable
+  capacity: space, quota or growth
+  replication: replica links, lag or disaster recovery
+  access: logins, sessions, keys, users or clients
+  configuration: settings, policies, export rules, certificates or changes to them
+  monitoring: telemetry, audit and log delivery, or the automation itself
+  other: none of these
+
 # --- REST ----------------------------------------------------------------
 # The site's floor for the REST version tasks/fb_rest.yml asks for where no
 # collection module exists (alert flag, maintenance windows, quota usage,

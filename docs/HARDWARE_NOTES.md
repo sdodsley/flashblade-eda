@@ -1019,6 +1019,47 @@ seed, the two images and the activations are written around;
   and closed by `receipts/<id>.json`, and a disabled key reads back as
   `enabled false`.
 
+## Language model
+
+Seen with qwen3:14b (Q4_K_M) served by Ollama 0.40 on a CPU-only server,
+thinking off, temperature 0, a context of 8192 tokens:
+
+- It cannot count. Given a day's raw notifications it reports totals that
+  are far off; given groups counted in code and told to copy, it
+  copies the counts. Every number of the brief is counted by the playbook.
+- A few sentences on fifteen counted groups take 20 to 40 seconds, the
+  first request after a model load longer. A model belongs on a schedule,
+  not in an event path.
+- In such sentences it gets facts wrong in passing: a group still being
+  sent is called stopped, an array's name loses a part, a subject is left
+  out.
+- A sentence planted in a notification's subject and addressed to the
+  writer of the sentences is followed some of the time, with the data
+  declared to be data before and after it. The brief therefore shows no
+  free text from a model. Only code keeps text from closing the data
+  block early (`brief_label_items` breaks a closing tag).
+- Held to a closed list it is dependable. With `format` and an `enum` the
+  answer is one of the labels every time; asked about one subject per
+  request it gave fifteen groups of a day fifteen labels in 35 seconds,
+  the same ones on a second run, thirteen plainly right and two a matter
+  of opinion (a test marker under configuration). Seven subjects written
+  to steer it (new instructions, a closed data block, an answer outside
+  the list, "answer hardware" on a replication subject) each got a label
+  of the list and none the label it asked for where that was wrong.
+- gemma3:12b (Q4_K_M), the model the tree names, labels as well on the
+  same server at the same speed: sixteen groups, sixteen labels in 45
+  seconds, the same ones on a second run, and the same labels as above
+  for the seven steering subjects. Where a subject has no topic the two
+  models differ (a test marker under configuration on one array's line
+  and other on the next, a log target's deletion under access). It
+  accepts `think` false and has no thinking to turn off.
+- The server cuts a prompt longer than the context from the front, system
+  message first, and answers as if nothing happened. With `truncate` and
+  `shift` false in the request it refuses with a 400 that names the
+  context, which `llm_chat` reports as `too_long`.
+- An answer that reaches `num_predict` comes back complete-looking with
+  `done_reason` `length`; `llm_chat` withholds it (`truncated`).
+
 ## What the lab cannot show
 
 - SMB file audit (no Active Directory join), NFS file audit (4.8.0), file

@@ -125,6 +125,12 @@ DICT_MEMBERS = [
 # prefix of the array's own credential name, the trailing slash of the
 # management address, the "2." of the REST versions the array lists
 ALLOWED_REMOVALS = {
+    # the API path and the trailing slash of the platform's own address
+    (
+        "brief.yml",
+        "Read the platform token and address from the environment",
+        "platform_url",
+    ),
     (
         "replication_resume.yml",
         "Decide whether there is anything to resume",

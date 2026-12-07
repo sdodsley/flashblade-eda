@@ -15,7 +15,8 @@ EDA controller need to resolve the event sources and run the playbooks:
 | `extensions/eda/plugins/event_source/` | `purefb_events.py`, `purefb_object_audit.py` and `purefb_syslog.py` |
 | `extensions/eda/plugins/event_filter/` | `jinja_safe.py`, the event filter every source runs |
 | `extensions/eda/rulebooks/` | the rulebooks, which name their sources by FQCN |
-| `plugins/modules/` | `purefb_log_target.py`, `purefb_audit_policy.py`, `purefb_bucket_audit_filter.py`, `purefb_telemetry_target.py`, `purefb_telemetry_policy.py`, `purefb_maintenance.py`, `purefb_qos.py`, `purefb_fs_session.py`, `purefb_legal_hold.py`, `purefb_alert_flag.py` and `purefb_eradication.py` |
+| `plugins/modules/` | `purefb_log_target.py`, `purefb_audit_policy.py`, `purefb_bucket_audit_filter.py`, `purefb_telemetry_target.py`, `purefb_telemetry_policy.py`, `purefb_maintenance.py`, `purefb_qos.py`, `purefb_fs_session.py`, `purefb_legal_hold.py`, `purefb_alert_flag.py` and `purefb_eradication.py`; `llm_chat.py`, which asks a language model for the brief's labels and reaches no array |
+| `plugins/filter/` | `brief.py`, the filters `playbooks/brief.yml` groups and counts with |
 | `playbooks/` | the playbooks, `runbooks/` and `tasks/` |
 | `meta/runtime.yml` | `requires_ansible: ">=2.15.0"` |
 | `README.md`, `LICENSE` | the collection readme and licence |
@@ -39,7 +40,7 @@ a FQCN. `galaxy.yml` declares the dependencies: `ansible.eda` >= 2.13.0
 >= 1.29.0 (the modules the playbooks run). `requirements.yml` lists the
 same two for `ansible-galaxy collection install -r`.
 
-`plugins/modules/` holds the eleven modules of the table, which
+`plugins/modules/` holds the eleven `purefb_*` modules of the table, which
 `everpure.flashblade` has no equivalent for yet; the first three configure
 the object audit. A playbook names them
 `sdodsley.flashblade_eda.<module>`. They take the same `fb_url`,

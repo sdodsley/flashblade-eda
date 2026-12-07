@@ -50,6 +50,7 @@ PLAYBOOK_TEMPLATES = {
     "playbooks/alert_runbook.yml": "FlashBlade - alert runbook",
     "playbooks/apply_baseline.yml": "FlashBlade - apply baseline",
     "playbooks/auditor_guard.yml": "FlashBlade - auditor guard",
+    "playbooks/brief.yml": "FlashBlade - brief",
     "playbooks/canary.yml": "FlashBlade - canary",
     "playbooks/capacity_reclaim.yml": "FlashBlade - capacity reclaim",
     "playbooks/capacity_request.yml": "FlashBlade - capacity request",
