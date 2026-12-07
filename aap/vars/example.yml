@@ -134,6 +134,11 @@ aap_slack_channel_env: SLACK_CHANNEL
 # organization's jobs is enough. This names the environment variable the
 # token comes from, the seeding token by default.
 aap_platform_token_env: AAP_TOKEN
+# The gateway address as a job reaches it, which the credential hands the
+# job as AAP_HOSTNAME. A job runs in a container of its own: a site that
+# seeds from the platform's own host, through the loopback address, puts
+# the host's name or address here.
+aap_platform_token_host: "{{ aap_hostname }}"
 
 # --- variables every job template carries ----------------------------------
 # Paths are inside the execution environment: /tmp exists and is writable,

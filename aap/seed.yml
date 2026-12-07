@@ -617,7 +617,9 @@
     # and the TLS setting as AAP_VALIDATE_CERTS into the job. A token of a
     # user with read on the organization's jobs is the right owner;
     # aap_platform_token_env names the variable it comes from, the seeding
-    # token by default.
+    # token by default. The address is the one a job reaches the gateway
+    # at (aap_platform_token_host): a job runs in a container of its own,
+    # where localhost is not the platform.
     - name: Platform token credential for the brief
       ansible.controller.credential:
         name: "{{ platform_token_credential_name }}"
@@ -625,7 +627,7 @@
         organization: "{{ aap_organization }}"
         credential_type: Red Hat Ansible Automation Platform
         inputs:
-          host: "{{ aap_hostname }}"
+          host: "{{ aap_platform_token_host }}"
           oauth_token: "{{ lookup('env', aap_platform_token_env) }}"
           verify_ssl: "{{ aap_validate_certs | bool }}"
         update_secrets: "{{ aap_update_secrets | bool }}"
