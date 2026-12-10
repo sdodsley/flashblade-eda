@@ -25,6 +25,9 @@
   window instead of 30 minutes. The array replays undelivered pushes up
   to two hours old; a receiver that refuses them leaves those policies
   silent and the array's telemetry target alerts open.
+- `telemetry_check.yml` reads the `success` flag of each result of the
+  array's target test: a 200 with a failed result is the `pipeline`
+  verdict, with the failed test named, not `healthy`.
 
 ## 0.2.3 (2026-12-06)
 

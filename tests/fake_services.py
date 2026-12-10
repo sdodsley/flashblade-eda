@@ -1,21 +1,28 @@
 # Copyright 2026 Everpure, Inc.
 # SPDX-License-Identifier: Apache-2.0
-"""One small HTTP server that plays three services for the unit tests: a
-model server (POST /api/chat), a Slack webhook (POST /slack) and the
-controller's job list (GET /api/controller/v2/jobs/). Every request is
-recorded; what the model answers, how slowly and with which status are
-attributes of the server, set by the test. A chat request that carries a
-format is a question for a label: the answer is {"label": ...}, the label
-of the first key of `labels` found in the question's data, else `label`,
-or `label_raw` as it stands."""
+"""One small HTTP server that plays four services for the unit tests: a
+model server (POST /api/chat), a Slack webhook (POST /slack), the
+controller's job list (GET /api/controller/v2/jobs/) and an array's REST
+API as far as tasks/fb_rest.yml and the telemetry target need it (GET
+/api/api_version, POST /api/login and /api/logout, GET
+/api/<version>/telemetry-targets and /telemetry-targets/test). Every
+request is recorded; what the model answers, how slowly and with which
+status, and what the array's target and its test answer, are attributes of
+the server, set by the test. A chat request that carries a format is a
+question for a label: the answer is {"label": ...}, the label of the first
+key of `labels` found in the question's data, else `label`, or `label_raw`
+as it stands."""
 
 import http.server
 import json
+import re
 import threading
 import time
 import urllib.parse
 
 PAGE = 200
+ARRAY_SESSION = "unit-test-array-session"
+ARRAY_PATH = re.compile(r"^/api/(2\.\d+)/(telemetry-targets|telemetry-targets/test)$")
 
 
 class Services(http.server.ThreadingHTTPServer):
@@ -46,6 +53,19 @@ class Services(http.server.ThreadingHTTPServer):
         self.jobs = []
         self.jobs_status = 200
         self.job_queries = []
+        # the array: None for the target is "does not exist", None for the
+        # test body an answer without one
+        self.array_token = ""
+        self.array_versions = ["2.21", "2.30"]
+        self.array_target = {
+            "name": "eda-prom",
+            "endpoint": "prom.example.com:9090/api/v1/otlp/v1/metrics",
+            "transport": "otlp-http-protobuf-without-tls",
+            "enabled": True,
+        }
+        self.array_test_status = 200
+        self.array_test_body = {"items": []}
+        self.array_requests = []
 
     def start(self):
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -60,12 +80,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def _send(self, status, payload):
+    def _send(self, status, payload, headers=None):
         body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         try:
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(body)
         except OSError:
@@ -116,12 +138,51 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/slack":
             server.posts.append(body)
             self._send(200, b"ok")
+        elif self.path == "/api/login":
+            server.array_requests.append(("POST", self.path))
+            if self.headers.get("api-token") == server.array_token:
+                self._send(200, {"items": []}, {"x-auth-token": ARRAY_SESSION})
+            else:
+                self._send(400, {"errors": [{"message": "invalid credentials"}]})
+        elif self.path == "/api/logout":
+            server.array_requests.append(("POST", self.path))
+            self._send(200, {"items": []})
         else:
             self._send(404, {"detail": "not found"})
+
+    def _array_get(self, parsed):
+        """The array's answers to a GET; False when the path is not one of its."""
+        server = self.server
+        if parsed.path == "/api/api_version":
+            server.array_requests.append(("GET", parsed.path))
+            self._send(200, {"versions": server.array_versions})
+            return True
+        match = ARRAY_PATH.match(parsed.path)
+        if not match:
+            return False
+        server.array_requests.append(("GET", parsed.path))
+        if self.headers.get("x-auth-token") != ARRAY_SESSION:
+            self._send(401, {"errors": [{"message": "no session"}]})
+        elif match.group(1) not in server.array_versions:
+            self._send(404, {"errors": [{"message": "Unsupported REST version"}]})
+        elif match.group(2) == "telemetry-targets":
+            if server.array_target is None:
+                self._send(
+                    400, {"errors": [{"message": "Telemetry target does not exist."}]}
+                )
+            else:
+                self._send(200, {"items": [server.array_target]})
+        elif server.array_test_body is None:
+            self._send(server.array_test_status, b"")
+        else:
+            self._send(server.array_test_status, server.array_test_body)
+        return True
 
     def do_GET(self):
         server = self.server
         parsed = urllib.parse.urlsplit(self.path)
+        if self._array_get(parsed):
+            return
         if parsed.path != "/api/controller/v2/jobs/":
             self._send(404, {"detail": "not found"})
             return

@@ -386,8 +386,9 @@ the array serves: a 4.8.8 array answers every telemetry endpoint 404
   refuses the array's replayed pushes (below), so a passing test does not
   say every policy arrives. The module's `test` option returns `{status,
   ok, body}`;
-  `telemetry_check.yml` treats anything but 200 as a failed test and,
-  when `prometheus_url` is set, asks the receiver as well.
+  `telemetry_check.yml` treats anything but 200, and a 200 with a result
+  whose `success` is false, as a failed test and, when `prometheus_url`
+  is set, asks the receiver as well.
 - Policies: `GET /telemetry-metrics-policies` lists 12 built-in policies
   (`bucket_client_perf_metrics`, `bucket_perf_metrics`,
   `bucket_space_metrics`, `device_client_perf_metrics`,

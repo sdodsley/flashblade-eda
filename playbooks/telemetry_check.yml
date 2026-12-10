@@ -21,8 +21,9 @@
 #   array     the management address does not answer: the array itself,
 #             not the pipeline (critical)
 #   receiver  Prometheus does not answer (warning)
-#   healthy   the array's test delivered: the silence was transient
-#             (warning, since the alert fired)
+#   healthy   the array's test delivered (200, and no result whose success
+#             flag is false): the silence was transient (warning, since the
+#             alert fired)
 #   pipeline  both ends answer and the test failed: the target is disabled,
 #             its endpoint or source is wrong, or the path between them is
 #             blocked (warning)
@@ -97,6 +98,16 @@
         test_body: "{{ fb_rest_json }}"
         test_error: "{{ fb_rest_error | trim }}"
 
+    # A 200 says the array ran its tests, not that they passed: each result
+    # carries its own success flag. A result without the flag counts by the
+    # status alone. (get, because a body without items would hand back the
+    # dictionary's own items method.)
+    - name: Keep the tests the array says did not succeed
+      ansible.builtin.set_fact:
+        test_failed: >-
+          {{ ((test_body.get('items') or []) if test_body is mapping else [])
+             | select('mapping') | selectattr('success', 'defined') | selectattr('success', 'false') | list }}
+
     # the versions list needs no token: the management address answering
     # is the fact wanted, as fb_rest.yml builds the base URL
     - name: Ask the management address for its API versions
@@ -127,7 +138,7 @@
         receiver_reachable: >-
           {{ (receiver_probe.status | default(0) | int) == 200 if (prometheus_url | default('') | length) > 0 else true }}
         target_enabled: "{{ target_now.enabled | default(false) | bool }}"
-        test_delivered: "{{ (test_status | int) == 200 }}"
+        test_delivered: "{{ (test_status | int) == 200 and (test_failed | length) == 0 }}"
 
     - name: Decide the verdict
       ansible.builtin.set_fact:
@@ -145,7 +156,10 @@
              else 'the array delivered its test metric: the silence was transient' if verdict | trim == 'healthy'
              else ('both ends answer but the array could not deliver: target '
                    ~ (('present, enabled=' ~ target_enabled) if target_now.name is defined else ('not found: ' ~ target_error))
-                   ~ '; test ' ~ test_status ~ ' ' ~ test_error) }}
+                   ~ '; test ' ~ test_status ~ ' ' ~ test_error
+                   ~ ((' failed: ' ~ (test_failed | map(attribute='test_type', default='test') | map('string') | join(', '))
+                       ~ ' (' ~ (test_failed[0].result_details | default('') | string | truncate(160)) ~ ')')
+                      if test_failed else '')) }}
 
     - name: Record the check
       ansible.builtin.lineinfile:
