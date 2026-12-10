@@ -4,8 +4,8 @@
 
 Every number the brief shows comes from here. Notifications that say the
 same thing about the same array at the same severity are one group: a
-subject that opens with a count ("4 x request without session", "7 x request
-without session") is compared without it, so the two are one group told
+subject that opens with a count ("4 x failed authentication", "7 x failed
+authentication") is compared without it, so the two are one group told
 twice; a number anywhere else (an alert code, an object's name) is part of
 what is said. A group carries its latest subject, its count, the first and
 the last time it was sent and whether it was sent within `still_minutes` of

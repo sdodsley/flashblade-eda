@@ -12,8 +12,12 @@
 #                                     ipaddress, so no extra collection) and
 #                                     notifies at warning when it is outside;
 #                                     an empty list disables the check
-#   repeated non-login events       -> failed attempts and lockouts repeated
-#                                     failed_login_count times: notify
+#   repeated failed logins          -> a "failed authentication" record whose
+#                                     count reaches failed_login_count:
+#                                     notify. The array's other session
+#                                     events ("request without session",
+#                                     "user session") record API use, not
+#                                     failures, and notify nothing
 #   alerts 1140 and 1123            -> superuser login with a password
 #                                     (network-access-policies) and the
 #                                     default pureuser password still set:
@@ -110,13 +114,12 @@
             admin_cidrs: "{{ admin_cidrs }}"
             alert_log: "{{ alert_log }}"
 
-    # verify: the event value the array uses for a failed login on the lab
-    # (the session list shows login and logout; failed attempts arrive as
-    # another event word with event_count climbing).
+    # The array records failed logins as "failed authentication", one record
+    # per user and address with event_count climbing.
     - name: Repeated failed logins - notify
       condition: >-
         event.purefb_session.event is defined and
-        event.purefb_session.event not in ["login", "logout"] and
+        event.purefb_session.event == "failed authentication" and
         event.purefb_session.event_count >= vars.failed_login_count
       throttle:
         once_within: 30 minutes

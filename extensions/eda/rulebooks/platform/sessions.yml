@@ -86,7 +86,7 @@
               session_start_time: '{{ event.purefb_session.start_time | pprint }}'
               admin_cidrs: '{{ admin_cidrs }}'
     - name: Repeated failed logins - notify
-      condition: event.purefb_session.event is defined and event.purefb_session.event not in ["login", "logout"] and event.purefb_session.event_count >= vars.failed_login_count
+      condition: event.purefb_session.event is defined and event.purefb_session.event == "failed authentication" and event.purefb_session.event_count >= vars.failed_login_count
       throttle:
         once_within: 30 minutes
         group_by_attributes:

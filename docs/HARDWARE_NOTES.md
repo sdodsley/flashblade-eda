@@ -49,9 +49,15 @@ stated; a legacy FlashBlade on 4.5.6 (REST 2.17) is its replication peer
   QA harness) send the same user agent. The audits signal reads newest
   first in pages of `audit_batch` and applies the time cursor locally, as
   on FlashArray.
-- Session fields: `event` (login, logout, failed attempts), `event_count`,
-  `location`, `method` (`API token`, password), `start_time`, `end_time`,
-  `user`, `user_interface`, `identifying_details`.
+- Session fields: `event`, `event_count`, `location`, `method`
+  (`API token`, password), `start_time`, `end_time`, `user`,
+  `user_interface`, `identifying_details`. `event` reads `login`,
+  `logout`, `failed authentication` (a failed login, counted per user and
+  address), `user session` (API-token use on REST 2.17) or `request
+  without session`. The last counts requests made outside a login
+  session: one record per user and address for a quarter of an hour, with
+  no `method`, so a client that polls the REST API fills one in every
+  quarter. Neither is a failure.
 - Hardware: `identify_enabled`, `index`, `model`, `part_number`, `serial`,
   `slot`, `status`, `type` (`ch`, `fm`, `fb`, `eth`, `psu`, ...),
   `details`, `speed`, `temperature`; names like `CH1.FB1`,

@@ -15,6 +15,12 @@
   one label of `brief_labels` (the `llm_chat` module, `tasks/llm_text.yml`);
   an answer outside the list is dropped, the label decides nothing and the
   brief is the same message without it.
+- `sessions.yml` notifies repeated failed logins only for the array's
+  `failed authentication` records. It matched every session event but
+  login and logout, so a client polling the REST API was reported as
+  failed logins every half hour.
+- `health.yml` pages a blade or drive issue once a day per array, and at
+  once when the number of them changes, instead of every hour.
 
 ## 0.2.3 (2026-12-06)
 

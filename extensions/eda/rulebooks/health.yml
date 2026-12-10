@@ -184,12 +184,16 @@
             target_array: "{{ event.purefb_lag.array | pprint }}"
             alert_log: "{{ alert_log }}"
 
+    # A blade or a drive that is not healthy stays so until it is replaced,
+    # and every health poll says it again: page once a day per array, and at
+    # once when the number of them changes.
     - name: Blade not healthy - notify
       condition: event.purefb_health.blade_issue_count is defined and event.purefb_health.blade_issue_count > 0
       throttle:
-        once_within: 1 hour
+        once_within: 24 hours
         group_by_attributes:
           - event.purefb_health.array
+          - event.purefb_health.blade_issue_count
       action:
         run_playbook:
           name: playbooks/notify.yml
@@ -203,9 +207,10 @@
     - name: Drive not healthy - notify
       condition: event.purefb_health.drive_issue_count is defined and event.purefb_health.drive_issue_count > 0
       throttle:
-        once_within: 1 hour
+        once_within: 24 hours
         group_by_attributes:
           - event.purefb_health.array
+          - event.purefb_health.drive_issue_count
       action:
         run_playbook:
           name: playbooks/notify.yml

@@ -582,6 +582,34 @@ def test_syslog_open_alerts_are_notified_once_a_day():
         ]
 
 
+@pytest.mark.parametrize("folder", ["", "platform"])
+def test_only_failed_authentications_count_as_failed_logins(folder):
+    """The array's session log also counts requests made outside a login
+    session ("request without session", "user session"); a client that
+    polls the REST API fills such a record every quarter of an hour, so the
+    rule names the one event that is a failed login."""
+    path = pathlib.Path("extensions/eda/rulebooks") / folder / "sessions.yml"
+    condition = _rules_by_name(path)["Repeated failed logins - notify"]["condition"]
+    assert 'event.purefb_session.event == "failed authentication"' in condition
+    assert "not in" not in condition
+    assert "event.purefb_session.event_count >= vars.failed_login_count" in condition
+
+
+@pytest.mark.parametrize("folder", ["", "platform"])
+@pytest.mark.parametrize("part", ["blade", "drive"])
+def test_a_standing_blade_or_drive_issue_pages_once_a_day(folder, part):
+    """Every health poll reports a blade or a drive that is not healthy
+    until it is replaced: the page repeats once a day per array and comes
+    at once when the number of them changes."""
+    path = pathlib.Path("extensions/eda/rulebooks") / folder / "health.yml"
+    rule = _rules_by_name(path)[f"{part.capitalize()} not healthy - notify"]
+    assert rule["throttle"]["once_within"] == "24 hours"
+    assert rule["throttle"]["group_by_attributes"] == [
+        "event.purefb_health.array",
+        f"event.purefb_health.{part}_issue_count",
+    ]
+
+
 # Event text is data: the project's own sources emit plain text themselves
 # and every stock source runs this filter, which keeps the template
 # delimiters in every string of an event inert before a rule reads it.

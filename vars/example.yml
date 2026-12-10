@@ -229,7 +229,7 @@ maintenance_default_hours: 4      # the array's own default; 1 to 48
 admin_cidrs: []
 #  - 192.0.2.0/24
 #  - 2001:db8::/48
-failed_login_count: 3             # repeated non-login session events (failed attempts) before a notification
+failed_login_count: 3             # failed authentications by one user from one address before a notification
 
 # --- push and zero-code paths ----------------------------------------------
 # purefb_syslog listener (point the arrays' syslog target here, for example

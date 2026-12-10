@@ -961,7 +961,7 @@ def test_sessions_start_at_newest_and_emit_new_logins(events):
     assert events.poll_sessions(arr, state, {}) == []
     client.sessions.append(session("12", 3_000, location="203.0.113.5"))
     client.sessions.append(
-        session("13", 3_000, event="failed login", event_count=3, user="root")
+        session("13", 3_000, event="failed authentication", event_count=3, user="root")
     )
     out = events.poll_sessions(arr, state, {})
     assert [e["purefb_session"]["session_id"] for e in out] == ["12", "13"]
@@ -971,7 +971,7 @@ def test_sessions_start_at_newest_and_emit_new_logins(events):
     assert first["user_interface"] == "REST"
     assert first["start_time"] == 3_000 and first["end_time"] is None
     assert first["maintenance_active"] is False
-    assert out[1]["purefb_session"]["event"] == "failed login"
+    assert out[1]["purefb_session"]["event"] == "failed authentication"
     assert out[1]["purefb_session"]["event_count"] == 3
     # the rows at the cursor time are not repeated
     assert events.poll_sessions(arr, state, {}) == []

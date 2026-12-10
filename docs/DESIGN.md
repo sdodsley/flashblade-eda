@@ -287,8 +287,10 @@ design intent.
 ### 4.6 Sessions and identity
 
 - `sessions.yml`: a login whose `location` is outside `admin_cidrs`
-  notifies at warning; repeated session events other than login and logout
-  (failed attempts) notify; alerts 1140 (superuser login with a password,
+  notifies at warning; a `failed authentication` record whose count
+  reaches `failed_login_count` notifies, and the records that count
+  requests made outside a login session do not; alerts 1140 (superuser
+  login with a password,
   the network-access policy's concern) and 1123 (the default `pureuser`
   password) are routed as they open or update. A 14-day learned location
   baseline, API-token rotation and `clear_lock` behind approval are design
