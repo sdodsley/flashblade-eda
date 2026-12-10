@@ -28,6 +28,9 @@
 - `telemetry_check.yml` reads the `success` flag of each result of the
   array's target test: a 200 with a failed result is the `pipeline`
   verdict, with the failed test named, not `healthy`.
+- `FlashBladeHealthNotOk` no longer fires for a drive bay whose drive is
+  unclaimed (health gauge 3); regenerate the receiver's rule file with
+  `tools/telemetry_rules.py`.
 
 ## 0.2.3 (2026-12-06)
 

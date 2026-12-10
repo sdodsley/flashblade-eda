@@ -454,8 +454,10 @@ the array serves: a 4.8.8 array answers every telemetry endpoint 404
   unique, virtual, snapshots, shared, destroyed, destroyed_virtual), `op`,
   `proto`, `resource_type`, `entity_name`, `err` and `transfer`.
   `storage_device_health` is one gauge per component (`component_name`,
-  `component_type`) reading 5 for every healthy component; the enum is not
-  published, so the rule alerts on any other value. `storage_device_alerts`
+  `component_type`) reading 5 for every healthy component and 3 for a
+  drive bay `/hardware` lists as `unclaimed`; unused Ethernet and
+  management ports have no series. The enum is not published, so the rule
+  alerts on any other value but an unclaimed bay. `storage_device_alerts`
   is one series per open alert, valued with its code and labelled with
   severity, summary, component and knowledge base link.
   `storage_device_info` carries `device_os`, `device_type` and

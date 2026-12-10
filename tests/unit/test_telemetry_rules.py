@@ -162,6 +162,19 @@ def test_output_is_yaml_with_the_expected_alerts(rendered):
         assert "for" not in rule, "the window is the delay"
 
 
+def test_health_rule_leaves_an_unclaimed_drive_bay_alone(rendered, rendered_488):
+    """The health gauge reads 5 for a healthy component and 3 for a drive
+    bay whose drive is unclaimed: a state, not a fault. Any other value,
+    and a 3 from any other component, alerts."""
+    for text in (rendered, rendered_488):
+        health = next(r for r in _rules(text) if r["alert"] == "FlashBladeHealthNotOk")
+        assert health["expr"] == (
+            "storage_device_health != 5 "
+            'unless storage_device_health{component_type="bay"} == 3'
+        )
+        assert health["labels"]["severity"] == "critical"
+
+
 def test_silence_rules_name_the_array_and_the_first_metric(rendered):
     silence = {
         r["labels"]["policy"]: r["expr"]

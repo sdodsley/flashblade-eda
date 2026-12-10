@@ -158,10 +158,11 @@ groups:
     rules:
       # --- health ---------------------------------------------------------------
       - alert: FlashBladeHealthNotOk
-        # the gauge is the component status as an integer; the receiver saw 5
-        # for every healthy component on Purity//FB 4.6.4 and the enum is not
-        # published, so any other value alerts (verify: on a fault)
-        expr: storage_device_health != 5
+        # the gauge is the component status as an integer: 5 for a healthy
+        # component and 3 for a drive bay whose drive is unclaimed, a state
+        # and not a fault. The enum is not published, so any other value
+        # alerts (verify: on a fault)
+        expr: storage_device_health != 5 unless storage_device_health{component_type="bay"} == 3
         for: 5m
         labels:
           severity: critical
