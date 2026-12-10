@@ -298,6 +298,18 @@ def test_prometheus_name_and_window(gen):
     assert gen.silence_window_minutes(90000, 1) == 3
 
 
+def test_example_receiver_accepts_the_arrays_replayed_pushes():
+    """The array replays the pushes it could not deliver, up to two hours
+    old; a receiver whose out-of-order window is shorter refuses them and
+    the backlog never drains."""
+    config = yaml.safe_load(
+        (ROOT / "prometheus" / "prometheus.example.yml").read_text(encoding="utf-8")
+    )
+    window = str(config["storage"]["tsdb"]["out_of_order_time_window"])
+    number, unit = re.fullmatch(r"(\d+)([mhd])", window).groups()
+    assert int(number) * {"m": 1, "h": 60, "d": 1440}[unit] > 120
+
+
 # ------------------------------------------------------------- the command
 def test_from_file_writes_and_checks(gen, tmp_path, capsys):
     out = tmp_path / "rules.yml"

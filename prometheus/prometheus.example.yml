@@ -25,8 +25,11 @@ otlp:
 
 storage:
   tsdb:
-    # pushed samples arrive late when the array retries; accept them
-    out_of_order_time_window: 30m
+    # The array replays the pushes it could not deliver, up to two hours
+    # old. Prometheus refuses a sample more than an hour behind its newest
+    # one (400 "out of bounds") unless this window covers it, and a backlog
+    # it refuses never drains: the policies that fell behind stay silent.
+    out_of_order_time_window: 3h
 
 rule_files:
   - /etc/prometheus/flashblade.rules.yml

@@ -21,6 +21,10 @@
   failed logins every half hour.
 - `health.yml` pages a blade or drive issue once a day per array, and at
   once when the number of them changes, instead of every hour.
+- `prometheus/prometheus.example.yml` sets a three-hour out-of-order
+  window instead of 30 minutes. The array replays undelivered pushes up
+  to two hours old; a receiver that refuses them leaves those policies
+  silent and the array's telemetry target alerts open.
 
 ## 0.2.3 (2026-12-06)
 

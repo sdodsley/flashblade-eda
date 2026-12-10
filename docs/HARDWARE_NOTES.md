@@ -458,6 +458,18 @@ the array serves: a 4.8.8 array answers every telemetry endpoint 404
   `bucket_client_perf_metrics`) push nothing while no client is active.
   An `absent_over_time` on them fires on an idle array, so the generator
   gives them no silence rule.
+- The array replays the pushes a receiver did not accept, with the
+  samples' own times: on the lab the replayed samples of the 300 s space
+  and replication policies were two hours old. What it gives up on is
+  alert 10280 "Telemetry target <name> has missing epochs due to SLA
+  violation", and while it is behind alert 10176 "Telemetry target <name>
+  requires attention" reads `target_status` `slow`. A Prometheus receiver
+  refuses a sample more than an hour behind its newest one with 400 `out
+  of bounds` unless `storage.tsdb.out_of_order_time_window` covers it, so
+  without the window a backlog older than an hour is refused for good:
+  those policies stay silent, the 30 s policies keep arriving and `GET
+  /telemetry-targets/test` passes. The window is read at a reload, and
+  with it the replayed samples are stored.
 - `storage_device_connector_err_ps` reports a steady `other` and `total`
   count on healthy uplinks (16/s on the lab), so the connector rule counts
   only the named error kinds.

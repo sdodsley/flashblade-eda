@@ -53,7 +53,13 @@ Prometheus 3.5 or newer with `--web.enable-otlp-receiver` and
 `--web.enable-lifecycle`, the configuration from `prometheus.example.yml`
 (`promote_all_resource_attributes: true` is what turns the array's name
 into the `device_name` label the rules read), and Alertmanager with
-`alertmanager.example.yml`:
+`alertmanager.example.yml`. Keep the example's
+`storage.tsdb.out_of_order_time_window`: the array replays the pushes it
+could not deliver, up to two hours old, and without a window that covers
+them Prometheus answers each with 400 `out of bounds`. The array then
+raises "Telemetry target ... requires attention" and "... has missing
+epochs due to SLA violation", and the policies that fell behind stay
+silent while the others keep arriving.
 
 ```
 # /etc/systemd/system/prometheus.service
