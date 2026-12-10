@@ -374,13 +374,18 @@ the array serves: a 4.8.8 array answers every telemetry endpoint 404
 - `GET /telemetry-targets/test?names=<n>` on 4.6.4 answers 400 with an
   empty body whether the endpoint is a receiver that stores the pushes or
   a port that is no OTLP receiver at all, so a 400 there does not mean
-  the path is broken. On 4.8.8 it answers 200 with one item per
-  controller: `{component_name "CH1.FB8", component_address, description
-  "Test network connectivity using netcat (nc)", destination
-  "<host>:<port>", enabled, resource{name, id, resource_type
-  "telemetry-targets"}, result_details "Successfully verified network
-  connectivity to the target ..."}`, a TCP reachability test rather than a
-  metric push. The module's `test` option returns `{status, ok, body}`;
+  the path is broken. On 4.8.8 it answers 200 with one item per test:
+  `{component_name "CH1.FB9", component_address, test_type, description,
+  destination, result_details, success, enabled, resource{name, id,
+  resource_type "telemetry-targets"}}`. `test_type` `tcp_connectivity`
+  ("Test network connectivity using netcat (nc)", destination
+  `<host>:<port>`) is followed by `otlp_metric_delivery_test` ("Test
+  delivery of a dummy OTLP metric to the target endpoint", destination
+  the whole endpoint), whose metric a Prometheus receiver stores as
+  `telemetry_test_metric_milliseconds`. Both pass while the receiver
+  refuses the array's replayed pushes (below), so a passing test does not
+  say every policy arrives. The module's `test` option returns `{status,
+  ok, body}`;
   `telemetry_check.yml` treats anything but 200 as a failed test and,
   when `prometheus_url` is set, asks the receiver as well.
 - Policies: `GET /telemetry-metrics-policies` lists 12 built-in policies

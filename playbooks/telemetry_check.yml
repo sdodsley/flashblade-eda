@@ -12,9 +12,9 @@
 # Four reads, none of which changes anything: the telemetry target (GET
 # /telemetry-targets at the newest REST version the array serves, 2.21 at
 # least: tasks/fb_rest.yml), the array's own delivery test (GET
-# /telemetry-targets/test: on Purity//FB 4.8.8 a TCP reachability test from
-# each controller to the endpoint, answered 200 with one result per
-# controller; 4.6.4 answers 400 whatever the state), the unauthenticated
+# /telemetry-targets/test: on Purity//FB 4.8.8 a TCP reachability test and
+# the delivery of a test metric to the endpoint, answered 200 with one
+# result per test; 4.6.4 answers 400 whatever the state), the unauthenticated
 # /api/api_version of the management address (the array is alive) and,
 # when prometheus_url is set, the receiver's query API (the receiver is
 # alive). The verdict is the first that holds:
@@ -29,9 +29,9 @@
 # The alert fired, so one telemetry_check record is written whatever the
 # verdict. Telemetry targets arrived with REST 2.21, so those two reads ask
 # for that version whatever fb_api_version says.
-# The test answers 200 on 4.8.8 with {items: [{component_name, destination,
-# description, result_details, enabled, resource}]} and 400 with an empty
-# body on 4.6.4, receiver or not.
+# The test answers 200 on 4.8.8 with {items: [{component_name, test_type,
+# destination, description, result_details, success, enabled, resource}]}
+# and 400 with an empty body on 4.6.4, receiver or not.
 - name: Check the telemetry pipeline after a silence alert
   hosts: "{{ target_array }}"
   gather_facts: false
