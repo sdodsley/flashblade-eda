@@ -21,7 +21,8 @@
 #             QoS policy eda-tarpit at tarpit_ops_per_sec
 #             (playbooks/tarpit.yml, sdodsley.flashblade_eda.purefb_qos)
 #             when ir_auto_tarpit is true; a file system carrying a policy of
-#             its own is left alone and recorded. The policy name is the
+#             its own is left alone and recorded, and so is one matching a
+#             contain_exclude_file_systems glob. The policy name is the
 #             state: the plugin reports eda_tarpit on every poll for a file
 #             system that carries it, so the lift rule always sees it, and
 #             the policy is cleared once the share has been normal for
@@ -206,6 +207,7 @@
             file_system: "{{ event.purefb_fs_performance.file_system | pprint }}"
             action: apply
             tarpit_ops_per_sec: "{{ tarpit_ops_per_sec }}"
+            contain_exclude_file_systems: "{{ contain_exclude_file_systems }}"
             reason: >-
               iops={{ event.purefb_fs_performance.reads_per_sec }}r/{{ event.purefb_fs_performance.writes_per_sec }}w
               ({{ event.purefb_fs_performance.ops_share_pct }}% of the array) for {{ event.purefb_fs_performance.high_share_polls }} polls
@@ -315,6 +317,7 @@
             file_system: "{{ event.payload.file_system | pprint }}"
             action: apply
             tarpit_ops_per_sec: "{{ event.payload.ops_per_sec | default(tarpit_ops_per_sec) | int | pprint }}"
+            contain_exclude_file_systems: "{{ contain_exclude_file_systems }}"
             reason: "tarpit approved by {{ event.payload.approver | default('unknown') }}"
             fb_api_version: "{{ fb_api_version }}"
             alert_log: "{{ alert_log }}"

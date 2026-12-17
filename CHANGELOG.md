@@ -31,6 +31,9 @@
 - `FlashBladeHealthNotOk` no longer fires for a drive bay whose drive is
   unclaimed (health gauge 3); regenerate the receiver's rule file with
   `tools/telemetry_rules.py`.
+- `tarpit.yml` leaves a file system matching `contain_exclude_file_systems`
+  alone, as the quarantine does. The tarpit did not read the list, so a
+  busy Manila share could be given the `eda-tarpit` policy.
 
 ## 0.2.3 (2026-12-06)
 

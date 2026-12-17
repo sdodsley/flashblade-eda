@@ -450,6 +450,36 @@ def test_containment_acts_only_behind_its_switches(repo_root):
     }
 
 
+@pytest.mark.parametrize("folder", ["", "platform"])
+def test_every_tarpit_a_rule_applies_carries_the_excluded_file_systems(folder):
+    """contain_exclude_file_systems (the Manila shares by default) are never
+    touched: the rule that tarpits a hogging file system and the approved
+    tarpit both hand the list to tarpit.yml, which leaves a match alone.
+    The platform rulebook has no webhook ruleset, so only the first."""
+    path = pathlib.Path("extensions/eda/rulebooks") / folder / "contain.yml"
+    applied = []
+    for name, rule in _rules_by_name(path).items():
+        action = rule["action"]
+        if "run_playbook" in action:
+            runs = action["run_playbook"]["name"] == "playbooks/tarpit.yml"
+            extra = action["run_playbook"].get("extra_vars", {})
+        elif "run_job_template" in action:
+            runs = action["run_job_template"]["name"] == "FlashBlade - tarpit"
+            extra = action["run_job_template"]["job_args"]["extra_vars"]
+        else:
+            continue
+        if runs and extra.get("action") == "apply":
+            applied.append(name)
+            assert (
+                extra.get("contain_exclude_file_systems")
+                == "{{ contain_exclude_file_systems }}"
+            ), name
+    expected = ["File system hogging - tarpit"]
+    if not folder:
+        expected.append("Approved tarpit - apply it")
+    assert applied == expected
+
+
 @pytest.mark.parametrize("replay", REPLAYS, ids=lambda p: p.name)
 def test_replay_rules_match_the_real_rulebook(replay):
     """tests/replay_<x>.yml copies rules from extensions/eda/rulebooks/<x>.yml

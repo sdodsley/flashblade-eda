@@ -117,6 +117,7 @@
             file_system: "{{ event.purefb_fs_performance.file_system | pprint }}"
             action: apply
             tarpit_ops_per_sec: "{{ tarpit_ops_per_sec }}"
+            contain_exclude_file_systems: "{{ contain_exclude_file_systems }}"
             reason: >-
               iops={{ event.purefb_fs_performance.reads_per_sec }}r/{{ event.purefb_fs_performance.writes_per_sec }}w
               ({{ event.purefb_fs_performance.ops_share_pct }}% of the array) for {{ event.purefb_fs_performance.high_share_polls }} polls

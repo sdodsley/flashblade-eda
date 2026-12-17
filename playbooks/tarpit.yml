@@ -4,7 +4,8 @@
 #
 # Tarpit a file system, or lift the tarpit. Called by the containment
 # rulebook with target_array, file_system, action (apply | lift),
-# tarpit_ops_per_sec, reason, fb_api_version and alert_log; or by hand:
+# tarpit_ops_per_sec, contain_exclude_file_systems, reason, fb_api_version
+# and alert_log; or by hand:
 #   ansible-playbook -i inventory/local-lab.yml playbooks/tarpit.yml \
 #       -e target_array=fb-a -e file_system=eda-demo-quota -e action=apply \
 #       -e tarpit_ops_per_sec=100 -e alert_log=$PWD/alerts.log
@@ -15,7 +16,10 @@
 # file system that carries it and an operator sees it in `purepolicy qos
 # list`. A file system that already carries a policy of its own is left
 # alone and recorded: a tarpit never replaces a limit a human set, and
-# client.yml's eda-cap-<fs> policies are not touched either. The lift clears
+# client.yml's eda-cap-<fs> policies are not touched either. A file system
+# matching a glob in contain_exclude_file_systems (the Manila-managed shares
+# by default) is never tarpitted, whoever asks: the apply is recorded as
+# left alone. A lift is not refused for it. The lift clears
 # the assignment (PATCH /file-systems qos_policy with an empty name, the
 # form qos_lift.yml uses; a null policy is tried when the array refuses
 # that) and keeps the policy object for the next time. Both actions are
@@ -79,8 +83,16 @@
       ansible.builtin.set_fact:
         previous_policy: "{{ before.qos_policy.name | default('', true) }}"
 
+    # contain_exclude_file_systems holds shell globs; they become one
+    # anchored regex, as quarantine_client.yml does with the same list
+    - name: Build the exclusion pattern
+      ansible.builtin.set_fact:
+        exclude_regex: >-
+          {{ '^(' ~ (contain_exclude_file_systems | default([]) | map('regex_escape') | map('replace', '\*', '.*') | join('|')) ~ ')$' }}
+
     - name: Decide what to do
       ansible.builtin.set_fact:
+        excluded: "{{ (contain_exclude_file_systems | default([]) | length) > 0 and file_system is match(exclude_regex) }}"
         already_tarpitted: "{{ previous_policy == policy_name }}"
         has_own_policy: "{{ previous_policy | length > 0 and previous_policy != policy_name }}"
         tarpit_changed: false
@@ -88,7 +100,9 @@
         clear_error: ""
 
     - name: Apply the tarpit
-      when: action == 'apply' and not already_tarpitted | bool and not has_own_policy | bool
+      when: >-
+        action == 'apply' and not excluded | bool and
+        not already_tarpitted | bool and not has_own_policy | bool
       block:
         - name: Make sure the tarpit policy exists at the rate and is assigned to the file system
           sdodsley.flashblade_eda.purefb_qos:
@@ -150,7 +164,8 @@
     - name: Describe the outcome
       ansible.builtin.set_fact:
         outcome: >-
-          {{ (('already tarpitted' if already_tarpitted | bool
+          {{ (('left alone: excluded by contain_exclude_file_systems' if excluded | bool
+               else 'already tarpitted' if already_tarpitted | bool
                else ('left alone: carries its own policy ' ~ previous_policy) if has_own_policy | bool
                else 'tarpitted at ' ~ tarpit_ops_per_sec ~ ' ops/s' if tarpit_changed | bool
                else 'refused by the array: ' ~ (apply_error | default('')))

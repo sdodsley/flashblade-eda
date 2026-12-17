@@ -3,9 +3,10 @@
 """One small HTTP server that plays four services for the unit tests: a
 model server (POST /api/chat), a Slack webhook (POST /slack), the
 controller's job list (GET /api/controller/v2/jobs/) and an array's REST
-API as far as tasks/fb_rest.yml and the telemetry target need it (GET
-/api/api_version, POST /api/login and /api/logout, GET
-/api/<version>/telemetry-targets and /telemetry-targets/test). Every
+API as far as tasks/fb_rest.yml, the telemetry target and a file system
+read need it (GET /api/api_version, POST /api/login and /api/logout, GET
+/api/<version>/telemetry-targets, /telemetry-targets/test and
+/file-systems). Every
 request is recorded; what the model answers, how slowly and with which
 status, and what the array's target and its test answer, are attributes of
 the server, set by the test. A chat request that carries a format is a
@@ -22,7 +23,9 @@ import urllib.parse
 
 PAGE = 200
 ARRAY_SESSION = "unit-test-array-session"
-ARRAY_PATH = re.compile(r"^/api/(2\.\d+)/(telemetry-targets|telemetry-targets/test)$")
+ARRAY_PATH = re.compile(
+    r"^/api/(2\.\d+)/(telemetry-targets|telemetry-targets/test|file-systems)$"
+)
 
 
 class Services(http.server.ThreadingHTTPServer):
@@ -65,6 +68,8 @@ class Services(http.server.ThreadingHTTPServer):
         }
         self.array_test_status = 200
         self.array_test_body = {"items": []}
+        # file systems by name, as GET /file-systems?names= answers them
+        self.array_file_systems = {}
         self.array_requests = []
 
     def start(self):
@@ -165,6 +170,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(401, {"errors": [{"message": "no session"}]})
         elif match.group(1) not in server.array_versions:
             self._send(404, {"errors": [{"message": "Unsupported REST version"}]})
+        elif match.group(2) == "file-systems":
+            name = urllib.parse.parse_qs(parsed.query).get("names", [""])[0]
+            if name in server.array_file_systems:
+                self._send(200, {"items": [server.array_file_systems[name]]})
+            else:
+                self._send(
+                    400, {"errors": [{"message": "File system does not exist."}]}
+                )
         elif match.group(2) == "telemetry-targets":
             if server.array_target is None:
                 self._send(
